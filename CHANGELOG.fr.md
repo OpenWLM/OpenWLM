@@ -9,6 +9,11 @@ Ce projet respecte les principes de [Semantic Versioning](https://semver.org/lan
 
 ---
 
+## [Non publié]
+
+### Mise à jour du serveur
+- **Interface d'écoute (`HOST`)** : nouvelle variable facultative. Derrière un tunnel cloudflared ou un proxy sur la même machine, ajouter **`HOST=127.0.0.1`** dans `.env` pour que le port 3001 ne soit plus joignable directement depuis le réseau (en contournant Cloudflare et son WAF), puis redémarrer le service. Non définie : toutes les interfaces, comme avant (nécessaire sous Docker) ; en production, le serveur le signale alors au démarrage. `HOST` et `ALLOWED_ORIGINS` documentées dans `.env.example` et docs/DEPLOYMENT.md (aucune route modifiée, règles WAF inchangées).
+
 ## [2.0.1] - 2026-11-04
 
 ### Mise à jour du serveur

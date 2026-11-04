@@ -373,8 +373,15 @@ app.use((err, req, res, next) => {
 setupSocketHandlers(io, broadcastStatusToContacts);
 
 // Démarrage du serveur HTTP
-httpServer.listen(PORT, () => {
-  console.log(`Serveur démarré sur http://localhost:${PORT}`);
+// Interface d'écoute : HOST (ex. 127.0.0.1 derrière un tunnel cloudflared ou un proxy sur la
+// même machine, pour que le port ne soit pas joignable directement en contournant le WAF).
+// Sans HOST : toutes les interfaces (comportement historique, nécessaire dans un conteneur).
+const HOST = (process.env.HOST || '').trim() || undefined;
+httpServer.listen(PORT, HOST, () => {
+  console.log(`Serveur démarré sur ${HOST || 'toutes les interfaces'}, port ${PORT}`);
+  if (!HOST && process.env.NODE_ENV === 'production') {
+    console.warn('[Sécurité] HOST non défini : le port écoute sur toutes les interfaces. Derrière un tunnel ou un proxy local, définir HOST=127.0.0.1 (cf. docs/DEPLOYMENT.md).');
+  }
   const loopbackTrusted = defaultCloudflareMatcher.contains('127.0.0.1') || defaultCloudflareMatcher.contains('::1');
   console.log(`[IP client] Plages Cloudflare de confiance : ${process.env.CLOUDFLARE_IP_RANGES ? 'CLOUDFLARE_IP_RANGES' : 'liste publique par défaut'}${loopbackTrusted ? ' (tunnel local reconnu)' : ' (tunnel local NON reconnu : cf. docs/DEPLOYMENT.md)'}`);
 });

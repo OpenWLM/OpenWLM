@@ -153,6 +153,35 @@ Le serveur le signale au démarrage (`[IP client] … tunnel local NON reconnu`)
 journal à la première requête Cloudflare concernée (`[Sécurité] Requête Cloudflare (cf-ray)
 reçue depuis 127.0.0.1, hors des plages de confiance`).
 
+## Interface d'écoute (`HOST`)
+
+Par défaut, le serveur écoute sur **toutes les interfaces** : le port (3001) est alors
+joignable directement depuis le réseau, **sans passer par Cloudflare ni son WAF**. Derrière un
+tunnel cloudflared ou un proxy sur la même machine, limitez l'écoute à la machine elle-même :
+
+```
+HOST=127.0.0.1
+```
+
+Le serveur l'indique au démarrage (`[Sécurité] HOST non défini…` en production). Dans un
+conteneur Docker, laissez `HOST` vide (le port est publié par Docker) ; à défaut, un pare-feu
+qui ferme le port 3001 vers l'extérieur a le même effet.
+
+## Origines autorisées (`ALLOWED_ORIGINS`)
+
+La page servie par le serveur lui-même (même hôte, y compris derrière Cloudflare) est toujours
+acceptée pour CORS et Socket.IO : **rien à configurer dans le cas habituel**. En production,
+les autres origines sont refusées, y compris `localhost` / `127.0.0.1` sur un autre port (une
+page d'un autre port de la même machine partage le « site » du cookie de session). Pour servir
+l'interface depuis une autre origine, déclarez-la :
+
+```
+ALLOWED_ORIGINS=https://app.example.org,https://autre.example.org
+```
+
+En développement (`NODE_ENV` ni `production` ni `test`), `localhost` et `127.0.0.1` sont
+acceptés sur tout port (Vite sur 5173, Electron en dev).
+
 ## Portée de la clé d'authentification (`AUTH_KEY_SCOPE`) et changement de domaine
 
 Le mot de passe ne quitte jamais l'appareil : le client en dérive une clé d'authentification

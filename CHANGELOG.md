@@ -9,6 +9,11 @@ This project adheres to [Semantic Versioning](https://semver.org/).
 
 ---
 
+## [Unreleased]
+
+### Server update
+- **Listening interface (`HOST`)**: new optional variable. Behind a cloudflared tunnel or a proxy on the same machine, add **`HOST=127.0.0.1`** to `.env` so that port 3001 is no longer reachable directly from the network (bypassing Cloudflare and its WAF), then restart the service. Unset: all interfaces, as before (needed in Docker); in production the server then warns at startup. `HOST` and `ALLOWED_ORIGINS` documented in `.env.example` and docs/DEPLOYMENT.md (no route change, WAF rules unchanged).
+
 ## [2.0.1] - 2026-11-04
 
 ### Server update

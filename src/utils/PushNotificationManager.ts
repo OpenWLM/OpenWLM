@@ -9,6 +9,8 @@ export interface PushBackendStatus {
   available: boolean;
   hasVapid: boolean;
   publicKey: string | null;
+  /** Firebase configuré : l'app Android reçoit les notifications (FCM). */
+  hasFcm?: boolean;
 }
 
 /**

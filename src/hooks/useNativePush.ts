@@ -16,6 +16,8 @@ import {
   onNativeServerChangeCancelled,
   openServerSettings
 } from '../utils/platform';
+import { fetchPushBackendStatus } from '../utils/PushNotificationManager';
+import { setNativePushActive } from '../utils/nativeAlerts';
 
 /**
  * NOTIFICATIONS DE L'APP ANDROID (Firebase Cloud Messaging, docs/ANDROID.md)
@@ -137,6 +139,9 @@ export function useNativePush(options: {
           again = false;
           if (!cancelled) synced = await syncTokenWithPermission(synced);
         } while (again && !cancelled);
+        // La notification Android sonnera-t-elle ? (sinon la page garde ses sons, cf. nativeAlerts)
+        const ring = synced === 'registered' && !!(await fetchPushBackendStatus()).hasFcm;
+        if (!cancelled) setNativePushActive(ring);
       })().finally(() => { inFlight = null; });
       return inFlight;
     };
@@ -177,6 +182,7 @@ export function useNativePush(options: {
       window.removeEventListener(NATIVE_PUSH_RESET_EVENT, onReset);
       window.removeEventListener('online', sync);
       cancelled = true;
+      setNativePushActive(false);
       handle?.then(h => h.remove());
       cancelHandle?.then(h => h.remove());
       document.removeEventListener('visibilitychange', onVisible);

@@ -4,6 +4,10 @@
  */
 
 import { getAppPrefs, isSoundAllowed, soundVolume, type SoundCategory } from './appPrefs';
+import { soundCoveredByNativeNotification } from './nativeAlerts';
+
+// Sons déjà portés par la notification Android quand l'app est en arrière-plan (cf. nativeAlerts.ts)
+const NATIVE_NOTIFIED_SOUNDS = new Set(['NEW_MESSAGE', 'NUDGE']);
 
 // Catégorie de chaque son (Options → Sons). Clé inconnue : traitée comme un son de message.
 const SOUND_CATEGORY: Record<string, SoundCategory> = {
@@ -73,10 +77,12 @@ class SoundManager {
    * Joue un son à partir d'une clé ou d'un nom de fichier
    * @param soundKey La clé du son (ex: 'ONLINE') ou le nom du fichier sans extension
    */
-  public play(soundKey: string) {
+  public play(soundKey: string, opts: { catchUp?: boolean } = {}) {
     const key = soundKey.toUpperCase();
     // Réglages de l'utilisateur : sons coupés, catégorie désactivée, ou « Occupé »
     if (!isSoundAllowed(SOUND_CATEGORY[key] ?? 'message')) return;
+    // App Android en arrière-plan : la notification native a déjà sonné (pas de second son)
+    if (NATIVE_NOTIFIED_SOUNDS.has(key) && soundCoveredByNativeNotification(opts)) return;
     this.playNow(key, soundKey);
   }
 

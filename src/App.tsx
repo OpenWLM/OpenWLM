@@ -2151,7 +2151,9 @@ const App: React.FC = () => {
               const visibleHere = typeof document !== 'undefined' && document.visibilityState === 'visible'
                 && document.hasFocus() && activeChatIdRef.current === chatId;
               if (!visibleHere) setUnreadCounts(prev => ({ ...prev, [chatId]: (prev[chatId] || 0) + fromContact.length }));
-              SoundManager.play('NEW_MESSAGE');
+              // `catchUp` : manqués pendant que l'app Android était en arrière-plan, sa
+              // notification a déjà sonné
+              SoundManager.play('NEW_MESSAGE', { catchUp: true });
               const s = socketRef.current;
               if (s) {
                 for (const m of fromContact) {

@@ -194,7 +194,11 @@ const deliverIncomingCall = (target, callerId, entry) => new Promise((resolve) =
   }, (_err, responses) => {
     // Diffusion vers une room : tableau des réponses reçues à temps ; socket unique : une valeur
     const list = Array.isArray(responses) ? responses : (responses ? [responses] : []);
-    resolve(list.filter((r) => r && r.ok).length);
+    const ok = list.filter((r) => r && r.ok);
+    // `foreground: false` : l'interface a bien reçu l'appel mais personne ne la regarde (app
+    // Android en arrière-plan dont la connexion survit, onglet caché) : elle ne peut pas sonner.
+    // Absent (ancienne interface) : compté comme au premier plan, comportement d'avant.
+    resolve({ acks: ok.length, foreground: ok.filter((r) => r.foreground !== false).length });
   });
 });
 
@@ -225,7 +229,7 @@ export const registerWebRtcHandlers = (io, socket) => {
     for (const [key, entry] of pendingCalls.entries()) {
       const [callerId, calleeId] = key.split(':').map(Number);
       if (calleeId !== self || entry.expires <= Date.now()) continue;
-      deliverIncomingCall(socket, callerId, entry).then((acks) => {
+      deliverIncomingCall(socket, callerId, entry).then(({ acks }) => {
         if (acks > 0) markRinging(io, callerId, self);
       });
     }
@@ -279,18 +283,24 @@ export const registerWebRtcHandlers = (io, socket) => {
 
     (async () => {
       // 1) Les appareils connectés doivent CONFIRMER la réception (une connexion fantôme ne répond pas)
-      const acks = online ? await deliverIncomingCall(io.to(getUserRoom(targetId)), self, entry) : 0;
-      if (acks > 0) return markRinging(io, self, targetId);
+      const { acks, foreground } = online
+        ? await deliverIncomingCall(io.to(getUserRoom(targetId)), self, entry)
+        : { acks: 0, foreground: 0 };
+      if (acks > 0) markRinging(io, self, targetId);
+      // Un appareil regardé affiche l'appel : pas de Push
+      if (foreground > 0) return;
       if (!getPending(self, targetId)) return; // raccroché entre-temps
 
-      // 2) Aucun appareil n'a confirmé : réveil par une notification Push d'appel (plafonnée
-      //    par appelé, tous appelants confondus)
+      // 2) Aucun appareil au premier plan : réveil par une notification Push d'appel (plafonnée
+      //    par appelé, tous appelants confondus). Aussi quand seule une interface en arrière-plan
+      //    a confirmé : sur Android, elle reçoit l'appel mais ne peut pas sonner
       const push = isAllowed(callPushLimits, targetId, CALL_PUSH_PER_CALLEE_LIMIT, CALL_LIMIT_WINDOW_MS)
         ? await dispatchPushNotification(targetId, callPushPayload(self, targetId, entry), { TTL: CALL_PUSH_TTL_S, urgency: 'high' })
         : { sent: 0, failed: 0 };
       const current = getPending(self, targetId);
-      if (!current || current.ringing) return;
-      current.pushed = push.sent > 0;
+      if (!current) return;
+      current.pushed = current.pushed || push.sent > 0;
+      if (current.ringing) return; // l'appelant entend déjà « ça sonne »
       if (!online && !current.pushed) {
         pendingCalls.delete(pendingKey(self, targetId));
         return socket.emit('call_unavailable', { target: targetId });

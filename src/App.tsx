@@ -2728,11 +2728,13 @@ const App: React.FC = () => {
       });
 
       // WebRTC : Réception d'un appel
-      newSocket.on('incoming_call', (data, ack?: (res: { ok: boolean }) => void) => {
+      newSocket.on('incoming_call', (data, ack?: (res: { ok: boolean; foreground?: boolean }) => void) => {
         console.log("Appel entrant de :", data.callerName);
         // Accusé de réception : c'est lui qui fait passer l'appelant à « ça sonne » (une connexion
         // fantôme d'un téléphone en veille ne répond pas, le serveur tente alors un réveil par Push)
-        try { ack?.({ ok: true }); } catch { /* ancien serveur sans accusé */ }
+        // `foreground` : une interface cachée (app Android en arrière-plan) ne peut pas sonner, le
+        // serveur réveille alors aussi l'appareil par Push (écran d'appel natif)
+        try { ack?.({ ok: true, foreground: document.visibilityState === 'visible' }); } catch { /* ancien serveur sans accusé */ }
         // L'application prend le relais : la notification Push d'appel (qui sonne en boucle)
         // de cet appelant est fermée, ainsi que l'écran d'appel de l'app Android
         closeCallPushNotifications(Number(data.caller));

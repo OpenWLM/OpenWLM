@@ -11,6 +11,7 @@ import { fileURLToPath } from 'node:url';
 import Database from 'better-sqlite3';
 import jwt from 'jsonwebtoken';
 import { io as ClientIO } from 'socket.io-client';
+import webpush from 'web-push';
 
 /**
  * Remise des appels : « ça sonne » côté appelant UNIQUEMENT quand un appareil de l'appelé a
@@ -28,6 +29,8 @@ let port;
 let aliceId;
 let bobId;
 let charlieId;
+let daveId;
+let serverLog = '';
 
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 const getFreePort = () => new Promise((resolve, reject) => {
@@ -77,11 +80,16 @@ const withDb = (fn) => {
 before(async () => {
   tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'openwlm-convpriv-'));
   port = await getFreePort();
+  // Clés VAPID de test : un Push d'appel tenté vers l'abonnement factice de Dave (adresse refusée)
+  // laisse une trace « Endpoint non autorisé » dans le journal du serveur
+  const vapid = webpush.generateVAPIDKeys();
   serverProc = spawn(process.execPath, [SERVER_ENTRY], {
     cwd: tmpDir,
-    env: { ...process.env, PORT: String(port), JWT_SECRET, NODE_ENV: 'test', OPENWLM_TEST_CALL_HANGUP_COOLDOWN_MS: '0', OPENWLM_TEST_CALL_PAIR_LIMIT: '1000' },
+    env: { ...process.env, PORT: String(port), JWT_SECRET, NODE_ENV: 'test', OPENWLM_TEST_CALL_HANGUP_COOLDOWN_MS: '0', OPENWLM_TEST_CALL_PAIR_LIMIT: '1000', VAPID_PUBLIC_KEY: vapid.publicKey, VAPID_PRIVATE_KEY: vapid.privateKey, VAPID_SUBJECT: 'mailto:test@openwlm.local' },
     stdio: ['ignore', 'pipe', 'pipe']
   });
+  serverProc.stdout.on('data', (c) => { serverLog += c; });
+  serverProc.stderr.on('data', (c) => { serverLog += c; });
   await waitForPort(port);
 
   withDb((db) => {
@@ -89,10 +97,14 @@ before(async () => {
     aliceId = Number(insert.run('cp_alice', 'Alice').lastInsertRowid);
     bobId = Number(insert.run('cp_bob', 'Bob').lastInsertRowid);
     charlieId = Number(insert.run('cp_charlie', 'Charlie').lastInsertRowid);
+    daveId = Number(insert.run('cp_dave', 'Dave').lastInsertRowid);
     const contact = db.prepare('INSERT INTO contacts (user_id, contact_id, status, blocked) VALUES (?, ?, 1, 0)');
     // Alice <-> Bob et Bob <-> Charlie sont contacts ; Alice et Charlie ne le sont pas.
     contact.run(aliceId, bobId); contact.run(bobId, aliceId);
     contact.run(bobId, charlieId); contact.run(charlieId, bobId);
+    contact.run(aliceId, daveId); contact.run(daveId, aliceId);
+    db.prepare('INSERT INTO push_subscriptions (user_id, endpoint, p256dh, auth, created_at) VALUES (?, ?, ?, ?, ?)')
+      .run(daveId, 'https://127.0.0.1/push/dave', 'p256dh', 'auth', Date.now());
   });
 });
 
@@ -241,4 +253,46 @@ test('un seul appel présenté à la fois : un second appelant reçoit « occup�
     await ringingC;
     c.emit('end_call', { target: bobId });
   } finally { a.disconnect(); b.disconnect(); c.disconnect(); }
+});
+
+test('interface en arrière-plan (app Android cachée) : « ça sonne » ET réveil par Push ; au premier plan : pas de Push', async () => {
+  const a = await connect(aliceId);
+  const d = await connect(daveId);
+  const pushTried = () => (serverLog.match(/Endpoint non autorisé ignoré/g) || []).length;
+  try {
+    // 1) L'interface reçoit l'appel mais n'est pas regardée : elle ne peut pas sonner
+    d.once('incoming_call', (_data, ack) => ack({ ok: true, foreground: false }));
+    let before = pushTried();
+    const ringing = once(a, 'call_ringing');
+    call(a, daveId);
+    await ringing;
+    await sleep(400);
+    assert.equal(pushTried(), before + 1, 'Push d\'appel tenté malgré l\'accusé (interface cachée)');
+    a.emit('end_call', { target: daveId });
+    await sleep(200);
+
+    // 2) Interface regardée : l'appel s'affiche, aucun Push
+    d.once('incoming_call', (_data, ack) => ack({ ok: true, foreground: true }));
+    before = pushTried();
+    const ringing2 = once(a, 'call_ringing');
+    call(a, daveId);
+    await ringing2;
+    await sleep(400);
+    assert.equal(pushTried(), before, 'pas de Push quand un appareil au premier plan affiche l\'appel');
+    a.emit('end_call', { target: daveId });
+    await sleep(200);
+
+    // 3) Ancienne interface (accusé sans `foreground`) : comportement d'avant, pas de Push
+    d.once('incoming_call', (_data, ack) => ack({ ok: true }));
+    before = pushTried();
+    const ringing3 = once(a, 'call_ringing');
+    call(a, daveId);
+    await ringing3;
+    await sleep(400);
+    assert.equal(pushTried(), before, 'accusé sans `foreground` : compté au premier plan');
+    a.emit('end_call', { target: daveId });
+  } finally {
+    a.disconnect();
+    d.disconnect();
+  }
 });

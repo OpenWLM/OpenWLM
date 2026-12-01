@@ -4,7 +4,7 @@ import crypto from 'crypto';
 import jwt from 'jsonwebtoken';
 import { fileURLToPath } from 'url';
 import { db } from '../db.js';
-import { getClientIp } from '../clientIdentity.js';
+import { getClientRateKey } from '../clientIdentity.js';
 import { createAccountRateLimiter } from '../accountRateLimiter.js';
 
 const __filename = fileURLToPath(import.meta.url);
@@ -135,12 +135,38 @@ const PBKDF2_DIGEST = 'sha512';
  * PERFORMANCE/DoS : `pbkdf2Sync` (~100 ms) bloquait toute la boucle d'événements
  * (HTTP + Socket.IO) à chaque login. `crypto.pbkdf2` s'exécute dans le pool libuv.
  */
-export const hashPassword = (authKeyHex, salt) => new Promise((resolve, reject) => {
+// CALCULS PBKDF2 SIMULTANÉS BORNÉS : chacun occupe un fil du pool de libuv (4 par défaut), que
+// partagent aussi les accès disque et DNS. Sans borne, un flot de connexions (même vers des
+// comptes inexistants, cf. burnPasswordCheck) saturait le pool et figeait le serveur. Au plus
+// 2 calculs à la fois ; au-delà, file d'attente de 200, puis refus (`code: 'auth_busy'`).
+const PBKDF2_MAX_CONCURRENT = 2;
+const PBKDF2_MAX_QUEUE = 200;
+let pbkdf2Running = 0;
+const pbkdf2Queue = [];
+const runPbkdf2 = (authKeyHex, salt) => new Promise((resolve, reject) => {
   crypto.pbkdf2(authKeyHex, salt, PBKDF2_ITERATIONS, PBKDF2_KEYLEN, PBKDF2_DIGEST, (err, derived) => {
     if (err) reject(err);
     else resolve(derived.toString('hex'));
   });
 });
+export const hashPassword = async (authKeyHex, salt) => {
+  if (pbkdf2Running >= PBKDF2_MAX_CONCURRENT) {
+    if (pbkdf2Queue.length >= PBKDF2_MAX_QUEUE) {
+      throw Object.assign(new Error('Serveur occupé (calculs de mots de passe en attente).'), { code: 'auth_busy' });
+    }
+    await new Promise((resolve) => pbkdf2Queue.push(resolve));
+  } else {
+    pbkdf2Running++;
+  }
+  try {
+    return await runPbkdf2(authKeyHex, salt);
+  } finally {
+    // Place transmise directement au suivant de la file (le compteur ne redescend pas entre-temps)
+    const next = pbkdf2Queue.shift();
+    if (next) next();
+    else pbkdf2Running--;
+  }
+};
 
 export const verifyPasswordHash = async (authKeyHex, salt, storedHash) => {
   if (!authKeyHex || !salt || !storedHash || typeof storedHash !== 'string') return false;
@@ -213,7 +239,7 @@ export const canInteract = (senderId, targetId) => {
 // Rate Limiters
 export const rateLimitStorage = new Map();
 export const authRateLimiter = (req, res, next) => {
-  const ip = getClientIp(req);
+  const ip = getClientRateKey(req);
   if (!ip) return res.status(400).json({ error: "Adresse IP cliente non déterminable." });
 
   const now = Date.now();
@@ -237,7 +263,7 @@ export const authRateLimiter = (req, res, next) => {
 
 export const uploadRateLimitStorage = new Map();
 export const uploadRateLimiter = (req, res, next) => {
-  const ip = getClientIp(req);
+  const ip = getClientRateKey(req);
   if (!ip) return res.status(400).json({ error: "Adresse IP cliente non déterminable." });
 
   const now = Date.now();
@@ -264,14 +290,17 @@ export const uploadRateLimiter = (req, res, next) => {
 // sur plusieurs adresses, un plafond large par identifiant seul.
 export const loginAccountLimiter = createAccountRateLimiter({ windowMs: 15 * 60 * 1000, limit: 10 });
 export const loginUsernameLimiter = createAccountRateLimiter({ windowMs: 15 * 60 * 1000, limit: 100 });
-export const migrateAuthKeyAccountLimiter = createAccountRateLimiter({ windowMs: 15 * 60 * 1000, limit: 10 });
+// Preuve du mot de passe avec une session (cookie) : coffre, clés, changement de mot de passe,
+// migration de la clé, réinitialisation E2EE. UN SEUL compteur par compte, 10 essais par
+// 15 min, remis à zéro au succès : chaque route avait le sien, une session volée pouvait donc
+// tester ~40 mots de passe par 15 min en alternant les routes.
+export const passwordProofAccountLimiter = createAccountRateLimiter({ windowMs: 15 * 60 * 1000, limit: 10 });
+export const migrateAuthKeyAccountLimiter = passwordProofAccountLimiter;
+export const changePasswordAccountLimiter = passwordProofAccountLimiter;
+export const resetE2eAccountLimiter = passwordProofAccountLimiter;
+export const vaultAccountLimiter = passwordProofAccountLimiter;
 export const signupAccountLimiter = createAccountRateLimiter({ windowMs: 15 * 60 * 1000, limit: 5 });
-export const changePasswordAccountLimiter = createAccountRateLimiter({ windowMs: 15 * 60 * 1000, limit: 10 });
-export const resetE2eAccountLimiter = createAccountRateLimiter({ windowMs: 15 * 60 * 1000, limit: 10 });
 export const revokeSessionsAccountLimiter = createAccountRateLimiter({ windowMs: 15 * 60 * 1000, limit: 10 });
-// Remise du coffre contre la preuve du mot de passe : 10 mauvais mots de passe par 15 min et
-// par compte (comme la connexion depuis une adresse), compteur remis à zéro au succès.
-export const vaultAccountLimiter = createAccountRateLimiter({ windowMs: 15 * 60 * 1000, limit: 10 });
 // Profil, statut et mode privé : chaque modification est diffusée à tous les contacts.
 // Large pour un usage normal (absence automatique, édition), mais bloque une boucle de spam.
 export const profileUpdateAccountLimiter = createAccountRateLimiter({ windowMs: 60 * 1000, limit: 30 });
@@ -279,19 +308,16 @@ export const profileUpdateAccountLimiter = createAccountRateLimiter({ windowMs: 
 export const accountLimiters = [
   loginAccountLimiter,
   loginUsernameLimiter,
-  migrateAuthKeyAccountLimiter,
+  passwordProofAccountLimiter,
   signupAccountLimiter,
-  changePasswordAccountLimiter,
-  resetE2eAccountLimiter,
   revokeSessionsAccountLimiter,
-  vaultAccountLimiter,
   profileUpdateAccountLimiter
 ];
 
 export const createIpRateLimiter = ({ windowMs, limit, message }) => {
   const store = new Map();
   const limiter = (req, res, next) => {
-    const ip = getClientIp(req);
+    const ip = getClientRateKey(req);
     if (!ip) return res.status(400).json({ error: "Adresse IP cliente non déterminable." });
     const now = Date.now();
     const timestamps = (store.get(ip) || []).filter(ts => now - ts < windowMs);

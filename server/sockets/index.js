@@ -96,13 +96,56 @@ export const setupSocketHandlers = (io, broadcastStatusToContacts) => {
   }, 60000);
   if (sessionSweep.unref) sessionSweep.unref();
 
+  // BUDGET D'ÉVÉNEMENTS PAR UTILISATEUR (toutes ses connexions) : seau à jetons de 120,
+  // rechargé de 40 / s. Appliqué avant tout handler, donc avant toute requête SQL : les limites
+  // propres à chaque événement ne bornaient pas les événements REFUSÉS (contact inexistant…),
+  // qu'un compte pouvait envoyer par milliers à la seconde. Au-delà : événement ignoré ; une
+  // connexion qui insiste (300 événements ignorés) est fermée.
+  const EVENT_BUCKET_CAPACITY = 120;
+  const EVENT_REFILL_PER_SEC = 40;
+  const DROPS_BEFORE_DISCONNECT = 300;
+  const eventBuckets = new Map(); // userId -> { tokens, at }
+  const takeEventToken = (userId) => {
+    const now = Date.now();
+    const bucket = eventBuckets.get(userId) || { tokens: EVENT_BUCKET_CAPACITY, at: now };
+    bucket.tokens = Math.min(EVENT_BUCKET_CAPACITY, bucket.tokens + ((now - bucket.at) / 1000) * EVENT_REFILL_PER_SEC);
+    bucket.at = now;
+    eventBuckets.set(userId, bucket);
+    if (bucket.tokens < 1) return false;
+    bucket.tokens -= 1;
+    return true;
+  };
+  const bucketSweep = setInterval(() => {
+    // Seau plein depuis plus d'une minute : inutile de le garder
+    const now = Date.now();
+    for (const [id, b] of eventBuckets) if (now - b.at > 60000) eventBuckets.delete(id);
+  }, 60000);
+  if (bucketSweep.unref) bucketSweep.unref();
+  const lastFloodLog = new Map();
+  const SERVER_SIDE_EVENTS = new Set(['disconnect', 'disconnecting', 'error']);
+
   io.on('connection', (socket) => {
     // ROBUSTESSE : une exception dans un handler d'événement (entrée client malformée,
     // bug) est confinée à CET événement : journalisée puis ignorée. Sinon elle
     // remonterait en uncaughtException, qui arrête désormais le processus
     // (cf. server/index.js) — ce qui offrirait un crash à distance.
     const registerEvent = socket.on.bind(socket);
+    let droppedEvents = 0;
     socket.on = (event, handler) => registerEvent(event, (...args) => {
+      const uid = socket.user?.id;
+      if (uid && !SERVER_SIDE_EVENTS.has(event) && !takeEventToken(uid)) {
+        droppedEvents++;
+        const now = Date.now();
+        if (now - (lastFloodLog.get(uid) || 0) > 60000) {
+          lastFloodLog.set(uid, now);
+          if (lastFloodLog.size > 10000) lastFloodLog.clear();
+          console.warn(`[Socket] Budget d'événements dépassé pour l'utilisateur ${uid} : événements ignorés.`);
+        }
+        const ack = args[args.length - 1];
+        if (typeof ack === 'function') ack({ success: false, error: 'Trop de requêtes.', code: 'rate_limited' });
+        if (droppedEvents >= DROPS_BEFORE_DISCONNECT) socket.disconnect(true);
+        return;
+      }
       const report = (err) => console.error(`[Socket] Erreur dans le handler '${event}' (utilisateur ${socket.user?.id ?? '?'}):`, err);
       try {
         const result = handler(...args);

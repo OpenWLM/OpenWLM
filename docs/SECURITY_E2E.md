@@ -23,10 +23,19 @@
 `PBKDF2(600k)` → *MasterKey* → `HKDF` → `authKey` (transport) + `vaultKey` (AES‑GCM) qui
 **chiffre la clé privée RSA** avant son stockage serveur. Le serveur détient le **coffre
 chiffré**, jamais la clé en clair. Il ne le remet qu'avec une preuve du mot de passe : réponse
-de connexion, `POST /api/user/vault` (clé d'authentification vérifiée, 10 mauvais mots de passe
-par 15 min et par compte) ou récupération avec code. Le profil (`GET /api/user/me`) ne le
+de connexion, `POST /api/user/vault` (clé d'authentification vérifiée, plafonds ci-dessous) ou
+récupération avec code. Le profil (`GET /api/user/me`) ne le
 contient pas : une session volée ne permet pas d'emporter le coffre pour attaquer le mot de
 passe hors ligne.
+
+**Essais de mot de passe en ligne (plafonds réels)** : la réponse de connexion contenant le
+coffre, la connexion est la voie d'essai la plus large. Connexion : 10 essais par 15 min par
+compte **et par adresse** (une IPv6 compte pour son préfixe /64), et 100 par 15 min par compte
+toutes adresses confondues (au-delà, même le bon mot de passe est refusé jusqu'à la fin de la
+fenêtre : c'est le prix du plafond). Avec une session : coffre, clés, changement de mot de
+passe, migration de clé et réinitialisation E2EE partagent **un seul** compteur de 10 essais
+par 15 min et par compte. Un mot de passe faible reste donc devinable en ligne : le minimum de
+12 caractères n'est vérifié que par l'interface (le serveur ne voit jamais le mot de passe).
 
 ---
 

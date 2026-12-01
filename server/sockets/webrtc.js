@@ -3,6 +3,7 @@ import { db } from '../db.js';
 import { getUserRoom, isUserOnline } from '../sessionStore.js';
 import { canInteract } from '../middleware/auth.js';
 import { dispatchPushNotification, countPushSubscriptions } from '../routes/push.js';
+import { isAllowed, cleanupWindow } from '../utils/rateWindow.js';
 
 // Accusé de réception de l'appel par un appareil de l'appelé : sans lui, l'appelant n'entend
 // pas « ça sonne » (un téléphone en veille garde une connexion « fantôme » pendant ~45 s).
@@ -91,6 +92,7 @@ const clearPendingFor = (io, userId) => {
     if (a !== userId && b !== userId) continue;
     pendingCalls.delete(key);
     if (a === userId) {
+      if (entry.expires > Date.now()) startCooldown(a, b, CALL_HANGUP_COOLDOWN_MS);
       notifyCallEnded(a, b, entry, 'missed');
       if (isUserOnline(b)) io.to(getUserRoom(b)).emit('call_ended', { caller: a });
     }
@@ -98,8 +100,28 @@ const clearPendingFor = (io, userId) => {
 };
 // Refus récent appelant→appelé : pas de nouvel appel pendant 10 s (anti-harcèlement : le même
 // appelant pouvait faire sonner et pusher le contact en boucle, à 10 appels / 10 s).
+// Même délai quand l'APPELANT raccroche (ou se déconnecte) pendant la sonnerie : la boucle
+// « appeler → raccrocher → rappeler » faisait sonner le téléphone ~30 fois par minute.
 const CALL_REJECT_COOLDOWN_MS = 10 * 1000;
+// Serveur de test uniquement : valeurs réglables (les tests de remise d'appel enchaînent les
+// appels entre les mêmes comptes ; tests/test_call_abuse.js vérifie les vraies valeurs)
+const testOverride = (name, fallback) => {
+  const raw = process.env[name];
+  return process.env.NODE_ENV === 'test' && raw !== undefined && Number.isFinite(Number(raw)) ? Number(raw) : fallback;
+};
+const CALL_HANGUP_COOLDOWN_MS = testOverride('OPENWLM_TEST_CALL_HANGUP_COOLDOWN_MS', CALL_REJECT_COOLDOWN_MS);
 const recentRejects = new Map();
+const startCooldown = (callerId, calleeId, ms = CALL_REJECT_COOLDOWN_MS) => {
+  if (ms > 0) recentRejects.set(pendingKey(callerId, calleeId), Date.now() + ms);
+};
+// Appels présentés par paire appelant→appelé (3 / min) et notifications Push d'appel reçues
+// par un même appelé, tous appelants confondus (6 / min) : la sonnerie d'un téléphone ne peut
+// pas être déclenchée en continu, même en alternant les comptes.
+const CALL_PAIR_LIMIT = testOverride('OPENWLM_TEST_CALL_PAIR_LIMIT', 3);
+const CALL_PUSH_PER_CALLEE_LIMIT = 6;
+const CALL_LIMIT_WINDOW_MS = 60 * 1000;
+const callPairLimits = new Map();
+const callPushLimits = new Map();
 const pendingCleanupTimer = setInterval(() => {
   const now = Date.now();
   for (const [key, entry] of pendingCalls.entries()) {
@@ -108,6 +130,8 @@ const pendingCleanupTimer = setInterval(() => {
   for (const [key, until] of recentRejects.entries()) {
     if (until <= now) recentRejects.delete(key);
   }
+  cleanupWindow(callPairLimits, CALL_LIMIT_WINDOW_MS, now);
+  cleanupWindow(callPushLimits, CALL_LIMIT_WINDOW_MS, now);
 }, 60000);
 if (pendingCleanupTimer.unref) pendingCleanupTimer.unref();
 
@@ -186,7 +210,7 @@ const markRinging = (io, callerId, calleeId) => {
 export const declinePendingCall = (io, callerId, calleeId) => {
   const entry = getPending(callerId, calleeId);
   if (!takePending(callerId, calleeId)) return false;
-  recentRejects.set(pendingKey(callerId, calleeId), Date.now() + CALL_REJECT_COOLDOWN_MS);
+  startCooldown(callerId, calleeId);
   io.to(getUserRoom(callerId)).emit('call_rejected', { by: calleeId });
   notifyCallEnded(callerId, calleeId, entry, 'declined');
   return true;
@@ -219,8 +243,9 @@ export const registerWebRtcHandlers = (io, socket) => {
     const { target, signal, audioOnly } = data || {};
     const targetId = asId(target);
     if (!targetId) return;
-    if (!canInteract(self, targetId).allowed) return;
+    // Débit compté AVANT canInteract (requêtes SQL) : les tentatives refusées comptent aussi
     if (!rtcRateAllowed(self, 10)) return;
+    if (!canInteract(self, targetId).allowed) return;
 
     if (!isValidRtcSignal(signal)) {
       return socket.emit('call_error', { message: 'Signal WebRTC invalide ou trop volumineux.' });
@@ -241,6 +266,11 @@ export const registerWebRtcHandlers = (io, socket) => {
       return socket.emit('call_busy', { target: targetId });
     }
 
+    // Au plus 3 appels présentés par minute à un même contact (les refus ci-dessus ne comptent pas)
+    if (!isAllowed(callPairLimits, pendingKey(self, targetId), CALL_PAIR_LIMIT, CALL_LIMIT_WINDOW_MS)) {
+      return socket.emit('call_busy', { target: targetId });
+    }
+
     const callerUser = db.prepare('SELECT id, nickname, username FROM users WHERE id = ?').get(self);
     if (!callerUser) return;
 
@@ -253,8 +283,11 @@ export const registerWebRtcHandlers = (io, socket) => {
       if (acks > 0) return markRinging(io, self, targetId);
       if (!getPending(self, targetId)) return; // raccroché entre-temps
 
-      // 2) Aucun appareil n'a confirmé : réveil par une notification Push d'appel
-      const push = await dispatchPushNotification(targetId, callPushPayload(self, targetId, entry), { TTL: CALL_PUSH_TTL_S, urgency: 'high' });
+      // 2) Aucun appareil n'a confirmé : réveil par une notification Push d'appel (plafonnée
+      //    par appelé, tous appelants confondus)
+      const push = isAllowed(callPushLimits, targetId, CALL_PUSH_PER_CALLEE_LIMIT, CALL_LIMIT_WINDOW_MS)
+        ? await dispatchPushNotification(targetId, callPushPayload(self, targetId, entry), { TTL: CALL_PUSH_TTL_S, urgency: 'high' })
+        : { sent: 0, failed: 0 };
       const current = getPending(self, targetId);
       if (!current || current.ringing) return;
       current.pushed = push.sent > 0;
@@ -270,8 +303,8 @@ export const registerWebRtcHandlers = (io, socket) => {
   socket.on('call_accept', (data) => {
     const targetId = asId(data?.target);
     if (!targetId) return;
-    if (!canInteract(self, targetId).allowed) return;
     if (!rtcRateAllowed(self, 20)) return;
+    if (!canInteract(self, targetId).allowed) return;
     // L'appelé (self) ne peut accepter qu'un appel que targetId lui a réellement envoyé
     const entry = getPending(targetId, self);
     if (!takePending(targetId, self)) return;
@@ -284,8 +317,8 @@ export const registerWebRtcHandlers = (io, socket) => {
   socket.on('call_reject', (data) => {
     const targetId = asId(data?.target);
     if (!targetId) return;
-    if (!canInteract(self, targetId).allowed) return;
     if (!rtcRateAllowed(self, 20)) return;
+    if (!canInteract(self, targetId).allowed) return;
     declinePendingCall(io, targetId, self);
   });
 
@@ -293,8 +326,8 @@ export const registerWebRtcHandlers = (io, socket) => {
     const { target, signal } = data || {};
     const targetId = asId(target);
     if (!targetId) return;
-    if (!canInteract(self, targetId).allowed) return;
     if (!rtcRateAllowed(self, 100)) return;
+    if (!canInteract(self, targetId).allowed) return;
 
     if (!isValidRtcSignal(signal)) {
       return socket.emit('call_error', { message: 'Signal WebRTC invalide ou trop volumineux.' });
@@ -325,8 +358,11 @@ export const registerWebRtcHandlers = (io, socket) => {
 
     clearActive(self);
     // L'appelant raccroche pendant la sonnerie : l'appel ne peut plus être accepté. Si l'appelé
-    // avait été réveillé par Push, sa notification d'appel devient « Appel manqué ».
-    notifyCallEnded(self, targetId, getPending(self, targetId), 'missed');
+    // avait été réveillé par Push, sa notification d'appel devient « Appel manqué ». Délai avant
+    // de pouvoir le rappeler (anti-boucle « appeler → raccrocher »).
+    const ringing = getPending(self, targetId);
+    if (ringing) startCooldown(self, targetId, CALL_HANGUP_COOLDOWN_MS);
+    notifyCallEnded(self, targetId, ringing, 'missed');
     pendingCalls.delete(pendingKey(self, targetId));
     pendingCalls.delete(pendingKey(targetId, self));
     if (isUserOnline(targetId)) {

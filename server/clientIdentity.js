@@ -222,3 +222,24 @@ export const getClientIp = (req, options = {}) => {
 
   return cloudflareClientIp || socketIp;
 };
+
+/**
+ * Clé des limites de débit « par adresse » : l'IPv4 telle quelle, mais le préfixe /64 pour une
+ * IPv6. Un abonnement ou un serveur reçoit d'ordinaire un /64 entier (2^64 adresses) : limiter
+ * par adresse IPv6 complète permettait de contourner toutes les limites par IP (blocage ciblé
+ * d'un compte, inscriptions en masse, saturation du calcul des mots de passe).
+ *
+ * @param {string|null} ip Adresse normalisée (cf. getClientIp)
+ * @returns {string|null}
+ */
+export const rateLimitKeyForIp = (ip) => {
+  if (!ip || !net.isIPv6(ip)) return ip || null;
+  const value = ipv6ToBigInt(ip);
+  if (value === null) return ip;
+  const prefix = value >> 64n;
+  const groups = [48n, 32n, 16n, 0n].map((shift) => ((prefix >> shift) & 0xffffn).toString(16));
+  return `${groups.join(':')}::/64`;
+};
+
+/** Clé de limitation de débit de la requête (cf. rateLimitKeyForIp). */
+export const getClientRateKey = (req, options = {}) => rateLimitKeyForIp(getClientIp(req, options));

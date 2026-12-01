@@ -5,6 +5,20 @@ import { canInteract } from '../middleware/auth.js';
 import { dispatchPushNotification, dispatchChatRead } from '../routes/push.js';
 import { isAllowed } from '../utils/rateWindow.js';
 
+// Journalisation des tentatives refusées : une ligne par utilisateur et par minute au plus.
+// Sinon un compte pouvait remplir les journaux à coups d'événements refusés.
+const SECURITY_LOG_INTERVAL_MS = 60 * 1000;
+const securityLogAt = new Map();
+const securityWarn = (userId, message) => {
+  const now = Date.now();
+  if (now - (securityLogAt.get(userId) || 0) < SECURITY_LOG_INTERVAL_MS) return;
+  securityLogAt.set(userId, now);
+  if (securityLogAt.size > 10000) {
+    for (const [id, at] of securityLogAt) if (now - at >= SECURITY_LOG_INTERVAL_MS) securityLogAt.delete(id);
+  }
+  console.warn(`[Security Alert] ${message} (journal limité à 1 ligne/min par utilisateur)`);
+};
+
 // Compteurs SÉPARÉS (fenêtre 60 s) : les Wizz et les Winks ne doivent pas se voler
 // mutuellement leur quota (3 Wizz/min ET 7 Winks/min, indépendants).
 export const wizzLimits = new Map();   // Wizz uniquement — 3 / 60 s
@@ -14,6 +28,10 @@ export const messageLimits = new Map(); // Messages — 20 / 10 s
 // contact pouvait déclencher en boucle des lectures/écritures SQLite et des événements chez
 // l'autre (mode privé qui clignote).
 export const ackLimits = new Map();
+// Mode privé : dernier accusé de lecture relayé par Push silencieux, par paire lecteur:contact
+// (borné : vidé au-delà de 10 000 paires)
+const privateReadDispatched = new Map();
+const PRIVATE_READ_MAX_PAIRS = 10000;
 export const privateToggleLimits = new Map();
 // Volume persisté par expéditeur : 24 Mo glissants sur 10 min (≈ 30 messages vocaux de 90 s).
 // Les messages ne sont ni purgés ni soumis à quota : sans cette borne, deux comptes
@@ -116,16 +134,17 @@ export const registerMessageHandlers = (io, socket) => {
       return;
     }
 
-    const check = canInteract(senderId, receiverId);
-    if (!check.allowed) {
-      console.warn(`[Security Alert] Tentative d'envoi non autorisée de ${senderId} vers ${receiverId}: ${check.reason}`);
-      if (typeof callback === 'function') callback({ success: false, error: check.reason });
+    // 20 messages / 10 s — compté AVANT canInteract (requêtes SQL) : les envois refusés
+    // consomment aussi le quota
+    if (!isAllowed(messageLimits, senderId, 20, 10000)) {
+      if (typeof callback === 'function') callback({ success: false, error: "Trop de messages envoyés." });
       return;
     }
 
-    // 20 messages / 10 s
-    if (!isAllowed(messageLimits, senderId, 20, 10000)) {
-      if (typeof callback === 'function') callback({ success: false, error: "Trop de messages envoyés." });
+    const check = canInteract(senderId, receiverId);
+    if (!check.allowed) {
+      securityWarn(senderId, `Tentative d'envoi non autorisée de ${senderId} vers ${receiverId}: ${check.reason}`);
+      if (typeof callback === 'function') callback({ success: false, error: check.reason });
       return;
     }
 
@@ -415,8 +434,17 @@ export const registerMessageHandlers = (io, socket) => {
       isPrivate: !!isPrivate,
       byMe: true
     });
-    // Téléphones Android du lecteur en arrière-plan : idem, par Push silencieux
-    dispatchChatRead(readerId, cId);
+    // Téléphones Android du lecteur en arrière-plan : idem, par Push silencieux. Mode privé
+    // (curseur non persisté, donc sans contrôle « ne fait qu'avancer ») : seulement si la
+    // lecture avance, sinon chaque accusé répété partait en requête FCM.
+    const pairKey = `${readerId}:${cId}`;
+    if (!isPrivate || emittedLastId > (privateReadDispatched.get(pairKey) || 0)) {
+      if (isPrivate) {
+        if (privateReadDispatched.size >= PRIVATE_READ_MAX_PAIRS) privateReadDispatched.clear();
+        privateReadDispatched.set(pairKey, emittedLastId);
+      }
+      dispatchChatRead(readerId, cId);
+    }
   });
 
   /**
@@ -430,14 +458,14 @@ export const registerMessageHandlers = (io, socket) => {
     const receiverId = asId(data?.receiverId);
     if (!receiverId) return;
 
+    // 3 Wizz / minute (compteur dédié), compté avant canInteract
+    if (!isAllowed(wizzLimits, senderId, 3, 60000)) return;
+
     const check = canInteract(senderId, receiverId);
     if (!check.allowed) {
-      console.warn(`[Security Alert] Tentative de Wizz non autorisée de ${senderId} vers ${receiverId}: ${check.reason}`);
+      securityWarn(senderId, `Tentative de Wizz non autorisée de ${senderId} vers ${receiverId}: ${check.reason}`);
       return;
     }
-
-    // 3 Wizz / minute (compteur dédié)
-    if (!isAllowed(wizzLimits, senderId, 3, 60000)) return;
 
     io.to(getUserRoom(receiverId)).emit('receive_wizz', { senderId, receiverId });
 
@@ -463,16 +491,16 @@ export const registerMessageHandlers = (io, socket) => {
     const receiverId = asId(data?.receiverId);
     if (!receiverId) return;
 
-    const check = canInteract(senderId, receiverId);
-    if (!check.allowed) {
-      console.warn(`[Security Alert] Tentative de Wink non autorisée de ${senderId} vers ${receiverId}: ${check.reason}`);
-      return;
-    }
-
     if (!winkId || typeof winkId !== 'string' || winkId.length > 64 || !/^[\w-]+$/.test(winkId)) return;
 
-    // 7 Winks / minute (compteur dédié, indépendant des Wizz)
+    // 7 Winks / minute (compteur dédié, indépendant des Wizz), compté avant canInteract
     if (!isAllowed(winkLimits, senderId, 7, 60000)) return;
+
+    const check = canInteract(senderId, receiverId);
+    if (!check.allowed) {
+      securityWarn(senderId, `Tentative de Wink non autorisée de ${senderId} vers ${receiverId}: ${check.reason}`);
+      return;
+    }
 
     io.to(getUserRoom(receiverId)).emit('receive_wink', { senderId, receiverId, winkId });
   });
@@ -493,7 +521,7 @@ export const registerMessageHandlers = (io, socket) => {
 
     const check = canInteract(ownerId, contactId);
     if (!check.allowed) {
-      console.warn(`[Security Alert] Tentative de toggle_private_mode non autorisée de ${ownerId} vers ${contactId}: ${check.reason}`);
+      securityWarn(ownerId, `Tentative de toggle_private_mode non autorisée de ${ownerId} vers ${contactId}: ${check.reason}`);
       return;
     }
 

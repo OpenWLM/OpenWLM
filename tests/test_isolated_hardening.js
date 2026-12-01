@@ -220,8 +220,9 @@ test('messages/clear : impossible d’effacer la conversation d’AUTRES utilisa
     const bcId = Number(bcMsg.lastInsertRowid);
 
     // Alice (A) tente d'effacer la conversation de B et C, en mentant sur userId dans le corps
+    // Carol n'a pas Alice dans ses contacts : refus (et rien n'est effacé)
     const res = await reqJson('/api/messages/clear', 'POST', tok(aliceId), { userId: bobId, contactId: carolId });
-    assert.equal(res.status, 200);
+    assert.equal(res.status, 403);
     assert.equal(db.prepare('SELECT COUNT(*) as c FROM messages WHERE id = ?').get(bcId).c, 1, 'le message B↔C ne doit PAS être effacé par A');
 
     // Alice efface SA conversation avec Bob → A↔B part, B↔C reste

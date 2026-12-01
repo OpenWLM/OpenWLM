@@ -18,7 +18,7 @@ import {
   safeTokenEqual,
   SESSION_RENEW_AFTER_S
 } from '../middleware/auth.js';
-import { getClientIp } from '../clientIdentity.js';
+import { getClientRateKey } from '../clientIdentity.js';
 import {
   createPowChallenge,
   verifyPow,
@@ -126,7 +126,7 @@ export const createAuthRouter = ({ io, broadcastStatusToContacts, isProd }) => {
   const recoveryLimited = (res) => res.status(429).json({ error: 'Trop de codes erronés depuis cette adresse. Réessayez plus tard.', code: 'recovery_rate_limited' });
 
   router.post('/auth/recovery/challenge', authRateLimiter, (req, res) => {
-    const ip = getClientIp(req);
+    const ip = getClientRateKey(req);
     const user = recoveryUser(req.body?.username);
     const check = checkRecoveryCode(user, req.body?.code, ip);
     if (check === 'limited') return recoveryLimited(res);
@@ -153,7 +153,7 @@ export const createAuthRouter = ({ io, broadcastStatusToContacts, isProd }) => {
   });
 
   router.post('/auth/recovery/complete', authRateLimiter, async (req, res) => {
-    const ip = getClientIp(req);
+    const ip = getClientRateKey(req);
     const { username, code, nonce, newAuthKeyHex, remember } = req.body || {};
     const user = recoveryUser(username);
     const challenge = user ? recoveryChallenges.get(user.id) : null;
@@ -256,7 +256,7 @@ export const createAuthRouter = ({ io, broadcastStatusToContacts, isProd }) => {
   router.post('/signup', authRateLimiter, async (req, res) => {
     const { username, password, nickname, captchaId, captchaAnswer, powNonce } = req.body;
 
-    const clientIp = getClientIp(req);
+    const clientIp = getClientRateKey(req);
     if (!signupIpCounter.check(clientIp).allowed) {
       return res.status(429).json({ error: "Trop de comptes créés depuis cette adresse. Veuillez réessayer plus tard.", code: 'signup_ip_limit' });
     }
@@ -324,7 +324,7 @@ export const createAuthRouter = ({ io, broadcastStatusToContacts, isProd }) => {
     
     if (!username || !password) return res.status(400).json({ error: 'Identifiants requis.', code: 'credentials_required' });
 
-    const loginKey = `${String(username).trim().toLowerCase()}|${getClientIp(req) || '?'}`;
+    const loginKey = `${String(username).trim().toLowerCase()}|${getClientRateKey(req) || '?'}`;
     if (!loginAccountLimiter.attempt(loginKey).allowed || !loginUsernameLimiter.attempt(username).allowed) {
       return res.status(429).json({ error: "Trop de tentatives de connexion pour ce compte. Veuillez réessayer plus tard.", code: 'login_rate_limited' });
     }
@@ -343,6 +343,9 @@ export const createAuthRouter = ({ io, broadcastStatusToContacts, isProd }) => {
         ? await verifyPasswordHash(password, user.salt, user.password_hash)
         : await burnPasswordCheck(password);
     } catch (err) {
+      if (err?.code === 'auth_busy') {
+        return res.status(503).json({ error: 'Serveur très sollicité, réessayez dans un instant.', code: 'auth_busy' });
+      }
       console.error('[Auth] Erreur lors de la vérification du mot de passe:', err);
       return res.status(500).json({ error: 'Erreur serveur.' });
     }

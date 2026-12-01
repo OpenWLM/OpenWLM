@@ -79,7 +79,7 @@ before(async () => {
   port = await getFreePort();
   serverProc = spawn(process.execPath, [SERVER_ENTRY], {
     cwd: tmpDir,
-    env: { ...process.env, PORT: String(port), JWT_SECRET, NODE_ENV: 'test' },
+    env: { ...process.env, PORT: String(port), JWT_SECRET, NODE_ENV: 'test', OPENWLM_TEST_CALL_HANGUP_COOLDOWN_MS: '0', OPENWLM_TEST_CALL_PAIR_LIMIT: '1000' },
     stdio: ['ignore', 'pipe', 'pipe']
   });
   await waitForPort(port);

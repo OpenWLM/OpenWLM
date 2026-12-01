@@ -25,7 +25,10 @@ const jwtSecretPath = path.join(PROJECT_ROOT, '.jwt_secret');
 const JWT_SECRET = fs.existsSync(jwtSecretPath) ? fs.readFileSync(jwtSecretPath, 'utf8').trim() : null;
 const db = new Database(path.join(PROJECT_ROOT, 'messenger.db'));
 
-const IDS = { a: 9901, b: 9902 };
+// Identifiants tirés à chaque lancement (plage réservée aux tests) : les plafonds d'appels par
+// paire (3 / min) ne s'accumulent pas d'un lancement à l'autre sur le même serveur de test
+const ID_BASE = 990000 + 2 * Math.floor(Math.random() * 4000);
+const IDS = { a: ID_BASE, b: ID_BASE + 1 };
 const wait = (ms) => new Promise((r) => setTimeout(r, ms));
 
 const probe = () => new Promise((resolve) => {
@@ -50,8 +53,8 @@ const onceOrNull = (socket, event, ms) => new Promise((resolve) => {
 });
 
 function cleanup() {
-  try { db.prepare('DELETE FROM contacts WHERE user_id IN (9901,9902) OR contact_id IN (9901,9902)').run(); } catch {}
-  try { db.prepare('DELETE FROM users WHERE id IN (9901,9902)').run(); } catch {}
+  try { db.prepare('DELETE FROM contacts WHERE user_id IN (?, ?) OR contact_id IN (?, ?)').run(IDS.a, IDS.b, IDS.a, IDS.b); } catch {}
+  try { db.prepare('DELETE FROM users WHERE id IN (?, ?)').run(IDS.a, IDS.b); } catch {}
 }
 function seed() {
   cleanup();
@@ -93,6 +96,12 @@ test('webrtc_signal/call_request : signal invalide ou trop gros rejeté, signal 
     s1.emit('call_request', { target: IDS.b, signal: 'eyJ0eXBlIjoib2ZmZXIifQ==' });
     const call = await p;
     assert.ok(call && call.caller === IDS.a, 'un call_request valide doit être relayé');
+    // Appel pris puis raccroché (une coupure pendant la sonnerie impose un délai avant de
+    // rappeler, ce qui gênerait le test suivant)
+    s2.emit('call_accept', { target: IDS.a });
+    await wait(100);
+    s1.emit('end_call', { target: IDS.b });
+    await wait(100);
   } finally {
     s1.disconnect();
     s2.disconnect();

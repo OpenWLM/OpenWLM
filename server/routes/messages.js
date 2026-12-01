@@ -92,9 +92,21 @@ export const createMessagesRouter = () => {
    * Supprimer l'historique des messages
    */
   router.post('/messages/clear', authenticateToken, (req, res) => {
-    const { contactId } = req.body;
+    const { contactId } = req.body || {};
     const userId = req.user.id;
-    const cId = parseInt(contactId, 10);
+    const cId = Number(contactId);
+    if (!Number.isInteger(cId) || cId <= 0 || cId === userId) {
+      return res.status(400).json({ error: 'Contact invalide.' });
+    }
+
+    // L'historique est effacé des DEUX côtés (choix assumé, annoncé dans l'interface) : seulement
+    // si l'autre nous garde dans ses contacts sans nous avoir bloqués. Sinon, une personne
+    // bloquée ou retirée pouvait encore effacer toute la conversation chez sa victime (preuves
+    // comprises). Celui qui a bloqué, lui, peut toujours effacer.
+    const theirSide = db.prepare('SELECT blocked FROM contacts WHERE user_id = ? AND contact_id = ?').get(cId, userId);
+    if (!theirSide || Number(theirSide.blocked) === 1) {
+      return res.status(403).json({ error: "Impossible d'effacer cette conversation.", code: 'clear_not_allowed' });
+    }
 
     try {
       db.prepare(`

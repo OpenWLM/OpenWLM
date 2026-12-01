@@ -290,7 +290,9 @@ export const createUsersRouter = ({ io, broadcastStatusToContacts, isProd }) => 
    * Coffre de clés (clé privée chiffrée par le mot de passe), remis seulement contre la PREUVE
    * du mot de passe (clé d'authentification). Il n'est plus dans GET /api/user/me : une
    * session volée (cookie) ne permet plus d'emporter le coffre pour attaquer le mot de passe
-   * hors ligne, seulement de l'essayer en ligne, 10 fois par 15 min. `legacyAuthKeyHex` :
+   * hors ligne, seulement de l'essayer en ligne, 10 fois par 15 min (compteur commun à toutes
+   * les preuves du mot de passe avec session, cf. passwordProofAccountLimiter). La connexion,
+   * sans session, a ses propres plafonds (docs/SECURITY_E2E.md). `legacyAuthKeyHex` :
    * compte pas encore migré vers la clé liée au serveur ; les deux sont vérifiées dans la
    * même tentative.
    */

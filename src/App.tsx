@@ -60,6 +60,7 @@ import CustomEmoticonsDB, { type MyEmoticonRecord } from './utils/CustomEmoticon
 import { onInstallAvailabilityChange, promptPWAInstall } from './pwa';
 import { isNativeApp, getNativeFcmToken, dismissNativeIncomingCall, resetNativePushToken, setNativeSoundPrefs } from './utils/platform';
 import { useNativePush, NATIVE_PUSH_RESET_EVENT, NATIVE_PUSH_SYNC_EVENT } from './hooks/useNativePush';
+import { useAppUpdate } from './hooks/useAppUpdate';
 import { withTimeout } from './utils/withTimeout';
 import { useI18n } from './i18n';
 import { formatNickname } from './utils/NicknameFormatter';
@@ -2298,6 +2299,16 @@ const App: React.FC = () => {
   // Appel en cours ou en sonnerie, lisible depuis les handlers socket
   const activeCallIdRef = useRef<number | null>(null);
   useEffect(() => { activeCallIdRef.current = activeCallId; }, [activeCallId]);
+
+  // Nouvelle version de l'interface sur le serveur : bandeau, et rechargement automatique quand
+  // rien ne serait perdu (clés mémorisées sur l'appareil, aucun appel / envoi / saisie en cours)
+  const appUpdate = useAppUpdate({
+    socket,
+    // Pas encore connecté (écran de connexion) : rien à perdre
+    canAutoReload: () => !user || (isDeviceRemembered && !activeCallIdRef.current
+      && fileUploads.length === 0 && !isRecording && !inputText.trim()
+      && Object.values(draftsRef.current).every(d => !d?.trim()))
+  });
   // Déconnexion lisible depuis les handlers socket (enregistrés une fois par session)
   const handleLogoutRef = useRef<((reason?: string, opts?: { local?: boolean }) => Promise<void>) | null>(null);
   // Déconnexion en cours sur CET appareil : la coupure de connexion qui suit n'est pas à vérifier
@@ -4774,6 +4785,27 @@ const App: React.FC = () => {
    * RENDU DU COMPOSANT
    */
 
+  // Nouvelle version de l'interface disponible sur le serveur (aussi sur l'écran de connexion)
+  const updateBanner = appUpdate.updateAvailable ? (
+    <div className="wlm-toast-persistence wlm-update-banner" role="status" aria-live="polite">
+      <div className="wlm-toast-content">
+        <span className="wlm-toast-icon">⟳</span>
+        <span className="wlm-toast-text">{t.notices.updateAvailable}</span>
+      </div>
+      <button type="button" className="wlm-update-reload" onClick={appUpdate.reloadNow}>
+        {t.notices.updateReload}
+      </button>
+      <button
+        type="button"
+        className="wlm-toast-close"
+        onClick={appUpdate.dismissUpdate}
+        title={t.common.close}
+      >
+        ✕
+      </button>
+    </div>
+  ) : null;
+
   // Écran de chargement élégant pendant la vérification du coffre-fort local E2EE
   if (isAuthInitializing) {
     return (
@@ -4810,7 +4842,12 @@ const App: React.FC = () => {
       if (saved) { const su = JSON.parse(saved); fallbackUsername = su?.username || ''; fallbackId = Number(su?.id) || undefined; }
     } catch {}
     const loginStatus = loadPreferredStatus(user?.id ?? fallbackId) ?? undefined;
-    return <Auth onLogin={handleUserLogin} initialUsername={user?.username || fallbackUsername} initialStatus={loginStatus} />;
+    return (
+      <>
+        <Auth onLogin={handleUserLogin} initialUsername={user?.username || fallbackUsername} initialStatus={loginStatus} />
+        {updateBanner}
+      </>
+    );
   }
 
   // Détermination du contact actif pour l'affichage de la discussion
@@ -5946,6 +5983,8 @@ const App: React.FC = () => {
           )}
         </div>
       )}
+
+      {updateBanner}
 
       {/* Toast de notification non-bloquante (persistance des clés, oubli appareil, etc.) */}
       {persistenceNotice && (

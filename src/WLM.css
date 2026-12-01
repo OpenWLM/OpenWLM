@@ -5361,3 +5361,27 @@ input.user-psm-integrated:focus { background-color: white !important; border: 1p
   flex-shrink: 0;
 }
 .chat-tab-detach:hover { opacity: 1; }
+
+/* Nouvelle version disponible : en haut, pour ne pas recouvrir le toast de persistance */
+.wlm-update-banner {
+  bottom: auto;
+  top: 20px;
+}
+.wlm-update-reload {
+  flex-shrink: 0;
+  padding: 3px 12px;
+  border: 1px solid #7ea2c6;
+  border-radius: 3px;
+  background: linear-gradient(180deg, #ffffff 0%, #dbe8f6 100%);
+  color: #1d3f63;
+  font: inherit;
+  font-size: 12px;
+  cursor: pointer;
+}
+.wlm-update-reload:hover { background: linear-gradient(180deg, #ffffff 0%, #cbdff3 100%); }
+@media (max-width: 600px) {
+  .wlm-update-banner {
+    bottom: auto;
+    top: calc(12px + env(safe-area-inset-top, 0px));
+  }
+}

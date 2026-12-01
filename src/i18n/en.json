@@ -799,6 +799,8 @@
     "toastOpenHint": "Click to open the conversation",
     "winkAlt": "Wink {name}",
     "pushTestNotConfigured": "Push is not configured on the server (missing VAPID keys).",
+    "updateAvailable": "A new version of OpenWLM is available.",
+    "updateReload": "Reload",
     "profileSaveFailed": "Your profile could not be saved (nickname or personal message refused by the server, or connection lost).",
     "callAlreadyActive": "A call is already in progress. Hang up before starting another one."
   },

@@ -4,7 +4,7 @@
  * et la mise en cache haute-performance des sons et icônes rétro.
  */
 
-const CACHE_NAME = 'openwlm-v7';
+const CACHE_NAME = 'openwlm-v8';
 // Préférences lues par le service worker (langue de l'app), écrites par la page : jamais purgé
 const PREFS_CACHE = 'openwlm-prefs';
 
@@ -175,21 +175,30 @@ self.addEventListener('push', (event) => {
     data: { url: '/', senderId: 0 }
   };
 
+  let nested = {};
   if (event.data) {
     try {
       const json = event.data.json();
       payload = { ...payload, ...json };
+      nested = json && typeof json.data === 'object' && json.data ? json.data : {};
     } catch {
       payload.body = event.data.text() || payload.body;
     }
   }
 
+  // Les messages et Wizz portent `senderId` / `url` à la racine, les appels dans `data` : sans
+  // cette fusion, la notification gardait `senderId: 0` et son clic n'ouvrait pas la conversation
+  const senderId = Number(nested.senderId ?? payload.senderId) || 0;
   const options = {
     body: payload.body,
     icon: payload.icon || '/pwa-maskable-192x192.png',
     badge: payload.badge || '/assets/openwlm_logo.png',
     tag: payload.tag || 'openwlm-message',
-    data: payload.data || { url: '/', senderId: payload.senderId || 0 },
+    data: {
+      ...nested,
+      senderId,
+      url: nested.url || payload.url || (senderId ? `/?chat=${senderId}` : '/')
+    },
     vibrate: [200, 100, 200],
     renotify: true
   };
@@ -300,27 +309,25 @@ self.addEventListener('notificationclick', (event) => {
     }).catch(() => { /* hors ligne : l'appel expirera */ }));
     return;
   }
-  const targetUrl = notifData.url || '/';
-  const targetSenderId = notifData.senderId;
+  const targetSenderId = Number(notifData.senderId) || 0;
+  const targetUrl = notifData.url || (targetSenderId ? `/?chat=${targetSenderId}` : '/');
 
-  // Focus sur la fenêtre OpenWLM existante ou ouverture de l'application
-  event.waitUntil(
-    self.clients.matchAll({ type: 'window', includeUncontrolled: true }).then((clientList) => {
-      for (const client of clientList) {
-        if ('focus' in client) {
-          if (targetSenderId) {
-            client.postMessage({
-              type: 'OPEN_CHAT',
-              senderId: targetSenderId
-            });
-          }
-          return client.focus();
-        }
-      }
-      if (self.clients.openWindow) {
-        return self.clients.openWindow(targetUrl);
-      }
-    })
-  );
+  // Fenêtre à utiliser : celle détachée pour CETTE conversation (client de bureau), sinon la
+  // fenêtre principale (jamais une autre fenêtre détachée, qui ignore les autres conversations)
+  const detachedId = (client) => {
+    try { return Number(new URL(client.url).searchParams.get('detached')) || 0; } catch { return 0; }
+  };
+
+  event.waitUntil((async () => {
+    const clientList = await self.clients.matchAll({ type: 'window', includeUncontrolled: true });
+    const client = (targetSenderId && clientList.find((c) => detachedId(c) === targetSenderId))
+      || clientList.find((c) => c.focused && !detachedId(c))
+      || clientList.find((c) => !detachedId(c));
+    if (client) {
+      if (targetSenderId) client.postMessage({ type: 'OPEN_CHAT', senderId: targetSenderId });
+      try { await client.focus(); } catch { /* focus refusé : la conversation est quand même ouverte */ }
+      return;
+    }
+    if (self.clients.openWindow) await self.clients.openWindow(targetUrl);
+  })());
 });
-

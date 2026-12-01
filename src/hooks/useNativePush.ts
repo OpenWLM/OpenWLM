@@ -5,6 +5,7 @@ import { useI18n } from '../i18n';
 import { askConfirm } from '../utils/dialogs';
 import {
   isNativeApp,
+  hasNativeMethod,
   getNativeCallPermissions,
   requestNativeCallPermission,
   getNativeFcmToken,
@@ -36,7 +37,8 @@ import {
 // le changement de serveur (échec → nouvel essai plus tard)
 const PUSH_REQUEST_TIMEOUT_MS = 10_000;
 const registerToken = (token: string): Promise<boolean> =>
-  axios.post('/api/push/fcm/register', { token }, { timeout: PUSH_REQUEST_TIMEOUT_MS }).then(() => true, (err) => {
+  // `chatRead` : cet APK sait retirer la notification d'une conversation lue sur un autre appareil
+  axios.post('/api/push/fcm/register', { token, chatRead: hasNativeMethod('clearChatNotifications') }, { timeout: PUSH_REQUEST_TIMEOUT_MS }).then(() => true, (err) => {
     console.warn('[FCM] Enregistrement du jeton impossible:', err);
     return false;
   });

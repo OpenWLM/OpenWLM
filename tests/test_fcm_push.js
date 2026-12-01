@@ -62,6 +62,12 @@ test('toFcmMessage : appel → données de l\'appel aplaties, TTL 45 s ; fin d\'
   assert.equal(cancel.android.priority, 'normal');
 });
 
+test('toFcmMessage : conversation lue (« chat_read ») → type, contact et étiquette, priorité normale', () => {
+  const msg = toFcmMessage('tok', { type: 'chat_read', senderId: 7, tag: 'openwlm-chat-7' }, { TTL: 3600, urgency: 'normal' });
+  assert.deepEqual(msg.data, { type: 'chat_read', senderId: '7', tag: 'openwlm-chat-7' });
+  assert.equal(msg.android.priority, 'normal');
+});
+
 test('isValidFcmToken', () => {
   assert.ok(isValidFcmToken(fakeToken('a')));
   for (const bad of [undefined, null, 42, '', 'court', 'a'.repeat(4097), 'abc def ghi jkl mno pqr stu', '<script>alert(1)</script>xxxx']) {
@@ -196,6 +202,20 @@ test('register : idempotent ; un jeton repris par un autre compte change de prop
   assert.deepEqual(tokensOf(bobId), [phone]);
   assert.equal((await reqJson('/api/push/fcm/unregister', 'POST', tok(bobId), { token: phone })).status, 200);
   assert.deepEqual(tokensOf(bobId), []);
+});
+
+test('register : `chatRead` mémorisé (APK v13+), retiré si un APK plus ancien réenregistre le jeton', async () => {
+  const phone = fakeToken('chatread');
+  const flag = () => withDb((db) => db.prepare('SELECT chat_read FROM fcm_tokens WHERE token = ?').get(phone)?.chat_read);
+  assert.equal((await reqJson('/api/push/fcm/register', 'POST', tok(aliceId), { token: phone, chatRead: true })).status, 200);
+  assert.equal(flag(), 1);
+  // Valeur non booléenne : refusée (un APK ancien afficherait « chat_read » comme un message)
+  assert.equal((await reqJson('/api/push/fcm/register', 'POST', tok(aliceId), { token: phone, chatRead: 'yes' })).status, 200);
+  assert.equal(flag(), 0);
+  assert.equal((await reqJson('/api/push/fcm/register', 'POST', tok(aliceId), { token: phone, chatRead: true })).status, 200);
+  assert.equal((await reqJson('/api/push/fcm/register', 'POST', tok(aliceId), { token: phone })).status, 200);
+  assert.equal(flag(), 0);
+  withDb((db) => db.prepare('DELETE FROM fcm_tokens WHERE token = ?').run(phone));
 });
 
 test('register : 20 appareils maximum par compte', async () => {

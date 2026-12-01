@@ -139,6 +139,12 @@ try {
   db.exec("ALTER TABLE users ADD COLUMN token_version INTEGER DEFAULT 0;");
 } catch(e) {}
 
+// App Android : l'installation sait retirer une notification quand la conversation est lue
+// ailleurs (Push « chat_read », APK v13+). Les APK plus anciens l'afficheraient comme un message.
+try {
+  db.exec("ALTER TABLE fcm_tokens ADD COLUMN chat_read INTEGER DEFAULT 0;");
+} catch { /* colonne déjà présente */ }
+
 // Récupération de la clé d'authentification ouverte par l'administrateur (scripts/auth-recovery.mjs) :
 // jusqu'à `auth_recovery_until` (ms), le compte peut prouver son mot de passe par son coffre de
 // clés, à condition de donner le CODE de récupération remis par l'administrateur (empreinte

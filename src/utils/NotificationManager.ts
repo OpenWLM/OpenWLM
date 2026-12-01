@@ -92,6 +92,29 @@ export async function requestSystemNotificationPermission(): Promise<Notificatio
   }
 }
 
+/** Notifications affichées sans Service Worker (repli), pour pouvoir les fermer par étiquette. */
+const fallbackNotifications = new Map<string, Notification>();
+
+/** Étiquette des notifications d'une conversation (identique à celle du Push, cf. server/sockets/messages.js). */
+export const chatNotificationTag = (contactId: number): string => `openwlm-chat-${contactId}`;
+
+/**
+ * Retire les notifications système d'une conversation (messages, Wizz) : elle vient d'être
+ * lue, ici ou sur un autre appareil. Couvre celles de la page, du Service Worker et du Push.
+ */
+export async function closeChatNotifications(contactId: number): Promise<void> {
+  if (!contactId) return;
+  const tag = chatNotificationTag(contactId);
+  fallbackNotifications.get(tag)?.close();
+  fallbackNotifications.delete(tag);
+  if (typeof navigator === 'undefined' || !('serviceWorker' in navigator)) return;
+  try {
+    const reg = await navigator.serviceWorker.getRegistration();
+    const list = reg && 'getNotifications' in reg ? await reg.getNotifications({ tag }) : [];
+    list.forEach((n) => n.close());
+  } catch { /* Service Worker indisponible : rien à fermer */ }
+}
+
 /**
  * Déclenche une notification système standard (HTML5 Web Notification ou ServiceWorkerRegistration)
  * Indispensable pour la compatibilité PWA Chromium / Windows ("Illegal constructor" évité via ServiceWorkerRegistration)
@@ -133,12 +156,16 @@ export async function showSystemNotification(params: {
 
   // 2. Repli standard via new Notification() (navigateurs classiques / contextes sans SW actif)
   try {
+    const tag = params.tag || defaultTag;
     const notif = new Notification(params.title, {
       body: params.body,
       icon: params.icon || defaultIcon,
       badge: defaultIcon,
-      tag: params.tag || defaultTag
+      tag
     });
+    fallbackNotifications.get(tag)?.close();
+    fallbackNotifications.set(tag, notif);
+    notif.onclose = () => { if (fallbackNotifications.get(tag) === notif) fallbackNotifications.delete(tag); };
 
     if (params.onClick) {
       notif.onclick = () => {

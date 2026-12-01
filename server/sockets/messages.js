@@ -2,7 +2,7 @@ import { stripPlusTags } from '../utils/plusText.js';
 import { db, isConversationPrivate } from '../db.js';
 import { getUserRoom, isUserOnline } from '../sessionStore.js';
 import { canInteract } from '../middleware/auth.js';
-import { dispatchPushNotification } from '../routes/push.js';
+import { dispatchPushNotification, dispatchChatRead } from '../routes/push.js';
 import { isAllowed } from '../utils/rateWindow.js';
 
 // Compteurs SÉPARÉS (fenêtre 60 s) : les Wizz et les Winks ne doivent pas se voler
@@ -407,11 +407,16 @@ export const registerMessageHandlers = (io, socket) => {
       isPrivate: !!isPrivate
     });
 
+    // Autres sessions du lecteur : `byMe` (ce sont les messages REÇUS qui sont lus) ; elles
+    // retirent les notifications de cette conversation
     socket.to(getUserRoom(readerId)).emit('conversation_read', {
       contactId: cId,
       lastReadMessageId: emittedLastId,
-      isPrivate: !!isPrivate
+      isPrivate: !!isPrivate,
+      byMe: true
     });
+    // Téléphones Android du lecteur en arrière-plan : idem, par Push silencieux
+    dispatchChatRead(readerId, cId);
   });
 
   /**

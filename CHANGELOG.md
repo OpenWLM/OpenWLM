@@ -13,6 +13,12 @@ This project adheres to [Semantic Versioning](https://semver.org/).
 
 ### Server update
 - **Listening interface (`HOST`)**: new optional variable. Behind a cloudflared tunnel or a proxy on the same machine, add **`HOST=127.0.0.1`** to `.env` so that port 3001 is no longer reachable directly from the network (bypassing Cloudflare and its WAF), then restart the service. Unset: all interfaces, as before (needed in Docker); in production the server then warns at startup. `HOST` and `ALLOWED_ORIGINS` documented in `.env.example` and docs/DEPLOYMENT.md (no route change, WAF rules unchanged).
+- **Notifications cleared on read**: `server/sockets/messages.js`, `server/routes/push.js` and `server/db.js` changed (new `chat_read` column on `fcm_tokens`, added automatically; no new route, WAF rules unchanged): restart the service. **APK v13** needed for Android notifications to disappear when the conversation is read on another device.
+
+### Fixed
+- **"Your profile could not be saved" shown for no reason**: automatic away / back-online status changes re-sent the whole profile (nickname, personal message, picture, scene); one refused field — or a personal message being typed — made the change fail and showed the warning while the user had changed nothing. Only the changed field is sent now, and automatic status changes no longer warn.
+- **Clicking a notification opens the conversation**: Web Push notifications (PWA, browser) lost the sender (`senderId: 0`), so clicking only brought the window to the front. The click now targets the main window (or the desktop client's detached window for that conversation), and opens the app directly on the conversation when it is closed. Sign-in and incoming-call notifications open the contact's conversation too. The `?chat=` parameter is removed after use (a reload no longer reopens that conversation).
+- **Notifications removed once the conversation is read**: reading a conversation closes its notifications (system, Android app, in-app toasts) on this device, and on the account's other devices: open pages via Socket.IO, Android phones in the background via a silent FCM message (APK v13+ only, older APKs would have shown it as a message). Browsers in the background keep theirs (a browser Push must always display a notification).
 
 ## [2.0.1] - 2026-11-04
 

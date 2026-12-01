@@ -3,6 +3,7 @@ import type { Dispatch, SetStateAction } from 'react';
 import { useI18n } from '../i18n';
 import type { ToastItem } from '../components/DesktopToast';
 import {
+  closeChatNotifications,
   showSystemNotification,
   requestSystemNotificationPermission,
   getSystemNotificationPermission
@@ -15,6 +16,7 @@ import {
   type PushBackendStatus
 } from '../utils/PushNotificationManager';
 import { loadEnableDesktopToasts, saveEnableDesktopToasts } from '../utils/profileStorage';
+import { clearNativeChatNotifications } from '../utils/platform';
 import { SYSTEM_BOT_ID, SYSTEM_BOT_CONTACT } from '../types';
 
 /**
@@ -46,6 +48,8 @@ export interface NotificationsApi {
   addToast: (toast: Omit<ToastItem, 'id' | 'isExiting'>) => void;
   dismissToast: (toastId: string) => void;
   handleToastOpenChat: (senderId: number) => void;
+  /** Conversation lue (ici ou sur un autre appareil) : retire ses notifications et ses toasts. */
+  clearChatAlerts: (contactId: number) => void;
   systemPermission: NotificationPermission | 'unsupported';
   permissionAttempted: boolean;
   prepromptDismissed: boolean;
@@ -166,6 +170,10 @@ export function useNotifications(options: UseNotificationsOptions): Notification
           setOpenChatIds(prev => prev.includes(cId) ? prev : [...prev, cId]);
           setActiveChatId(cId);
         }
+        // Une seule fois : un rechargement de la page ne doit pas rouvrir cette conversation
+        params.delete('chat');
+        const rest = params.toString();
+        window.history.replaceState(window.history.state, '', `${window.location.pathname}${rest ? `?${rest}` : ''}${window.location.hash}`);
       }
     } catch {}
   }, [setOpenChatIds, setActiveChatId]);
@@ -192,6 +200,18 @@ export function useNotifications(options: UseNotificationsOptions): Notification
     setOpenChatIds(prev => prev.includes(senderId) ? prev : [...prev, senderId]);
     setActiveChatId(senderId);
   }, [setOpenChatIds, setActiveChatId]);
+
+  const toastsRef = useRef(toasts);
+  useEffect(() => { toastsRef.current = toasts; }, [toasts]);
+
+  const clearChatAlerts = useCallback((contactId: number) => {
+    if (!contactId) return;
+    void closeChatNotifications(contactId);
+    clearNativeChatNotifications(contactId);
+    toastsRef.current
+      .filter((toast) => toast.senderId === contactId && !toast.isExiting)
+      .forEach((toast) => dismissToast(toast.id));
+  }, [dismissToast]);
 
   /** Demande la permission de notification système (et s'abonne au Web Push si accordée). */
   const handleRequestPermission = useCallback(async () => {
@@ -253,6 +273,7 @@ export function useNotifications(options: UseNotificationsOptions): Notification
     addToast,
     dismissToast,
     handleToastOpenChat,
+    clearChatAlerts,
     systemPermission,
     permissionAttempted,
     prepromptDismissed,

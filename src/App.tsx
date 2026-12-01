@@ -1074,6 +1074,7 @@ const App: React.FC = () => {
     addToast,
     dismissToast,
     handleToastOpenChat,
+    clearChatAlerts,
     systemPermission,
     prepromptDismissed,
     setPrepromptDismissed,
@@ -1090,6 +1091,9 @@ const App: React.FC = () => {
     setOpenChatIds,
     setActiveChatId
   });
+  // Lu par les gestionnaires Socket.IO (installés une fois) : toujours la dernière version
+  const clearChatAlertsRef = useRef(clearChatAlerts);
+  useEffect(() => { clearChatAlertsRef.current = clearChatAlerts; }, [clearChatAlerts]);
 
   // Édition en place du pseudo et du message perso : mêmes limites que les Options et le
   // serveur (50 / 150 caractères visibles) ; trop long → message et retour à la valeur enregistrée
@@ -2748,6 +2752,8 @@ const App: React.FC = () => {
               body: data.audioOnly ? t.videoCall.audioIncoming : t.videoCall.videoIncoming,
               icon: '/assets/openwlm_logo.png',
               tag: `openwlm-call-${data.caller}`,
+              // Voie Service Worker : le clic ramène à la conversation de l'appelant
+              data: { senderId: Number(data.caller) || 0, url: `/?chat=${Number(data.caller) || 0}` },
               onClick: () => { try { window.focus(); } catch { /* ignore */ } }
             });
           }
@@ -2829,6 +2835,8 @@ const App: React.FC = () => {
               body: `${stripPlusTags(signInName)} ${tRef.current.settings.toastSignedIn}`,
               icon: signInAvatar,
               tag: `openwlm-signin-${contactId}`,
+              // Voie Service Worker : le clic ouvre la conversation grâce à `senderId` (OPEN_CHAT)
+              data: { senderId: contactId, url: `/?chat=${contactId}` },
               onClick: () => {
                 setOpenChatIds(prev => prev.includes(contactId) ? prev : [...prev, contactId]);
                 setActiveChatId(contactId);
@@ -2936,9 +2944,11 @@ const App: React.FC = () => {
       });
 
       // Réception d'un accusé de lecture groupé (curseur de lecture)
-      newSocket.on('conversation_read', (data: { contactId: number; lastReadMessageId: number }) => {
-        const { contactId, lastReadMessageId } = data || {};
+      newSocket.on('conversation_read', (data: { contactId: number; lastReadMessageId: number; byMe?: boolean }) => {
+        const { contactId, lastReadMessageId, byMe } = data || {};
         if (!contactId || !lastReadMessageId) return;
+        // Lue sur un autre de nos appareils : ses notifications disparaissent aussi ici
+        if (byMe) clearChatAlertsRef.current(contactId);
 
         setMessages(prev => {
           const list = prev[contactId];
@@ -2946,7 +2956,9 @@ const App: React.FC = () => {
           let changed = false;
           const updated = list.map(m => {
             const mId = typeof m.id === 'number' ? m.id : 0;
-            // On marque 'read' les messages envoyés par moi vers ce contact avec id <= lastReadMessageId
+            // Lu par le contact : mes messages envoyés ; lu par moi ailleurs : ceux reçus de lui
+            const fromContact = (m.sender_id || m.senderId) === contactId;
+            if (fromContact !== !!byMe) return m;
             if (mId && mId <= lastReadMessageId && m.delivery_status !== 'read') {
               changed = true;
               return { ...m, delivery_status: 'read' as const };
@@ -3015,6 +3027,8 @@ const App: React.FC = () => {
     // Fenêtre réduite ou autre onglet au premier plan : rien n'a été lu (l'expéditeur voyait
     // « lu » alors que l'onglet clignotait encore) ; l'accusé partira au retour (focusTick)
     if (typeof document !== 'undefined' && (document.visibilityState !== 'visible' || !document.hasFocus())) return;
+    // Conversation sous les yeux : ses notifications (système, Android, toasts) n'ont plus lieu d'être
+    clearChatAlerts(activeChatId);
     const currentMsgs = messages[activeChatId] || [];
     if (currentMsgs.length === 0) return;
 
@@ -3038,7 +3052,7 @@ const App: React.FC = () => {
         isPrivate: isPriv
       });
     }
-  }, [activeChatId, messages[activeChatId]?.length, socket, user, effectivePrivateModes, focusTick]);
+  }, [activeChatId, messages[activeChatId]?.length, socket, user, effectivePrivateModes, focusTick, clearChatAlerts]);
 
   /**
    * RÉCUPÉRATION DE LA CLÉ PUBLIQUE D'UN CONTACT (Cache-first)

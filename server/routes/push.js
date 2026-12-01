@@ -85,6 +85,25 @@ const dispatchFcm = createFcmDispatcher({
   deleteToken: (token) => db.prepare('DELETE FROM fcm_tokens WHERE token = ?').run(token)
 });
 
+// Seulement les installations qui savent traiter « chat_read » (cf. colonne chat_read)
+const dispatchFcmChatRead = createFcmDispatcher({
+  getMessaging: getFcmMessaging,
+  listTokens: (userId) => db.prepare('SELECT token FROM fcm_tokens WHERE user_id = ? AND chat_read = 1').all(userId).map((r) => r.token),
+  deleteToken: (token) => db.prepare('DELETE FROM fcm_tokens WHERE token = ?').run(token)
+});
+
+/**
+ * Conversation avec `contactId` lue par `readerId` : ses notifications disparaissent de ses
+ * téléphones Android (app en arrière-plan ou fermée). Pas de Web Push : un navigateur exige
+ * qu'un Push affiche une notification ; les pages ouvertes le savent déjà par Socket.IO.
+ */
+export const dispatchChatRead = (readerId, contactId) =>
+  dispatchFcmChatRead(readerId, { type: 'chat_read', senderId: contactId, tag: `openwlm-chat-${contactId}` }, { TTL: 3600, urgency: 'normal' })
+    .catch((err) => {
+      console.warn('[FCM] Erreur dispatch chat_read:', err);
+      return { sent: 0, failed: 0 };
+    });
+
 /** Nombre d'appareils réveillables par Push d'un utilisateur (Web Push + app Android). */
 export const countPushSubscriptions = (userId) => {
   try {
@@ -301,10 +320,12 @@ export const createPushRouter = () => {
         const cnt = db.prepare('SELECT COUNT(*) AS c FROM fcm_tokens WHERE user_id = ?').get(req.user.id).c;
         if (cnt >= 20) return res.status(400).json({ error: "Trop d'appareils Android enregistrés (maximum 20)." });
       }
+      // `chatRead` : l'APK sait retirer une notification lue ailleurs (cf. dispatchChatRead)
+      const chatRead = req.body?.chatRead === true ? 1 : 0;
       db.prepare(`
-        INSERT INTO fcm_tokens (user_id, token, created_at) VALUES (?, ?, ?)
-        ON CONFLICT(token) DO UPDATE SET user_id = excluded.user_id, created_at = excluded.created_at
-      `).run(req.user.id, token, Date.now());
+        INSERT INTO fcm_tokens (user_id, token, created_at, chat_read) VALUES (?, ?, ?, ?)
+        ON CONFLICT(token) DO UPDATE SET user_id = excluded.user_id, created_at = excluded.created_at, chat_read = excluded.chat_read
+      `).run(req.user.id, token, Date.now(), chatRead);
       res.json({ success: true });
     } catch (err) {
       console.error('[FCM] Erreur enregistrement jeton:', err);

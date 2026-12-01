@@ -49,6 +49,8 @@ interface OpenWLMNativePlugin {
   addListener(event: 'hangUp', handler: () => void): Promise<PluginListenerHandle>;
   addListener(event: 'serverChangeCancelled', handler: () => void): Promise<PluginListenerHandle>;
   dismissIncomingCall(options: { callerId: number }): Promise<void>;
+  /** APK v13+ : retire les notifications d'une conversation lue. */
+  clearChatNotifications(options: { contactId: number }): Promise<void>;
   startOngoingCall(options: { peerName: string; video: boolean }): Promise<void>;
   updateOngoingCall(options: { video: boolean }): Promise<void>;
   stopOngoingCall(): Promise<void>;
@@ -192,6 +194,13 @@ export const onNativeOpenChat = (handler: (senderId: number, answer: boolean) =>
   isNativeApp() ? OpenWLMNative.addListener('openChat', (data) => handler(Number(data.senderId), !!data.answer)) : null;
 
 // --- Appels (étape 3 : écran d'appel et service d'appel natifs) ---------------------------
+
+/** Conversation lue : ses notifications Android disparaissent (APK récent seulement). */
+export const clearNativeChatNotifications = (contactId: number): void => {
+  if (isNativeApp() && contactId && hasNativeMethod('clearChatNotifications')) {
+    OpenWLMNative.clearChatNotifications({ contactId }).catch(() => { /* ignore */ });
+  }
+};
 
 /** L'interface affiche l'appel de `callerId` : l'écran d'appel natif et sa sonnerie s'arrêtent. */
 export const dismissNativeIncomingCall = (callerId: number): void => {

@@ -84,9 +84,14 @@ export interface ProfileApi {
   /** Active l'option : demande la permission (à appeler depuis un clic). */
   enableSystemIdle: () => Promise<SystemIdlePermission>;
   disableSystemIdle: () => void;
-  syncProfile: (updates: Partial<User>) => Promise<void>;
+  syncProfile: (updates: Partial<User>, options?: SyncProfileOptions) => Promise<void>;
   handleChangePassword: (currentPassword: string, newPassword: string, socketId?: string) => Promise<ChangePasswordResult>;
   handleForgetDevice: () => Promise<void>;
+}
+
+export interface SyncProfileOptions {
+  /** Changement automatique (absence) : pas d'alerte en cas d'échec. */
+  silent?: boolean;
 }
 
 /** Nouveaux essais de la détection système après un échec (en plus du retour au premier plan). */
@@ -129,32 +134,35 @@ export function useProfile(options: UseProfileOptions): ProfileApi {
   /**
    * MISE À JOUR DU PROFIL SUR LE SERVEUR
    */
-  const syncProfile = useCallback(async (updates: Partial<User>) => {
+  const syncProfile = useCallback(async (updates: Partial<User>, options: SyncProfileOptions = {}) => {
     if (!user) return;
+    // Seuls les champs modifiés partent au serveur (il garde les autres). Renvoyer tout le profil
+    // local à chaque changement de statut faisait échouer l'absence automatique dès qu'un autre
+    // champ était refusé, ou en cours de saisie (message perso trop long pas encore validé…) :
+    // « Votre profil n'a pas pu être enregistré » s'affichait sans que rien n'ait été modifié.
+    const body: Record<string, string> = {};
+    for (const key of ['nickname', 'psm', 'avatar', 'scene', 'status'] as const) {
+      const value = updates[key];
+      if (typeof value === 'string') body[key] = value;
+    }
+    if (Object.keys(body).length === 0) return;
     try {
-      await axios.post('/api/user/update', {
-        userId: user.id,
-        nickname: updates.nickname !== undefined ? updates.nickname : myNickname,
-        psm: updates.psm !== undefined ? updates.psm : myPSM,
-        avatar: updates.avatar !== undefined ? updates.avatar : myAvatar,
-        scene: updates.scene !== undefined ? updates.scene : myScene,
-        // Le statut n'est envoyé que s'il est demandé : renvoyer l'état local à chaque
-        // modification de profil pouvait écraser le vrai statut avec une valeur périmée
-        // (ex. « offline » resté en mémoire après une déconnexion).
-        ...(updates.status !== undefined ? { status: updates.status } : {})
+      await axios.post('/api/user/update', body);
+      setUser(prev => {
+        if (!prev) return prev;
+        const newUser = { ...prev, ...body };
+        if (newUser.rememberMe) {
+          localStorage.setItem('wlm_user', JSON.stringify(sanitizeUserForStorage(newUser)));
+        }
+        return newUser;
       });
-      const newUser = { ...user, ...updates };
-      setUser(newUser);
-
-      if (newUser.rememberMe) {
-        localStorage.setItem('wlm_user', JSON.stringify(sanitizeUserForStorage(newUser)));
-      }
     } catch (err) {
       console.error("Échec de synchronisation du profil:", err);
-      // Refus du serveur (pseudo / message perso trop long…) : le dire, plutôt qu'en console
-      notify(t.notices.profileSaveFailed, { icon: '⚠️' });
+      // Refus du serveur (pseudo / message perso trop long…) : le dire, plutôt qu'en console.
+      // Pas pour un changement automatique (absence) : l'utilisateur n'a rien demandé.
+      if (!options.silent) notify(t.notices.profileSaveFailed, { icon: '⚠️' });
     }
-  }, [user, setUser, myNickname, myPSM, myAvatar, myScene, t]);
+  }, [user, setUser, t]);
 
   /**
    * DÉTECTION D'INACTIVITÉ (AUTO-AWAY)
@@ -170,7 +178,7 @@ export function useProfile(options: UseProfileOptions): ProfileApi {
     isAutoAwayRef.current = true;
     setIsAutoAway(true);
     setMyStatus('away');
-    syncProfile({ status: 'away' });
+    syncProfile({ status: 'away' }, { silent: true });
   }, [syncProfile]);
 
   const leaveAutoAway = useCallback(() => {
@@ -179,7 +187,7 @@ export function useProfile(options: UseProfileOptions): ProfileApi {
     setIsAutoAway(false);
     if (myStatusRef.current === 'away') {
       setMyStatus('online');
-      syncProfile({ status: 'online' });
+      syncProfile({ status: 'online' }, { silent: true });
     }
   }, [syncProfile]);
 

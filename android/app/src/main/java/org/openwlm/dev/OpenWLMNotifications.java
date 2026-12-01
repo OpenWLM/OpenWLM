@@ -166,6 +166,13 @@ final class OpenWLMNotifications {
             return;
         }
 
+        if ("chat_read".equals(type)) {
+            // Conversation lue sur un appareil du compte (celui-ci compris) : sa notification part
+            int contactId = parseId(data.get("senderId"));
+            if (contactId > 0) nm.cancel(chatTag(contactId), NOTIFICATION_ID);
+            return;
+        }
+
         if ("call_cancel".equals(type)) {
             // Fin d'un appel qui sonnait : la sonnerie s'arrête et la notification est remplacée
             // (manqué, pris ou refusé ailleurs)
@@ -200,6 +207,11 @@ final class OpenWLMNotifications {
         data.put("l10n", "callMissed");
         data.put("senderId", String.valueOf(callerId));
         notify(context, callTag(callerId), base(context, data, CHANNEL_MESSAGES).setSilent(true).setAutoCancel(true).build());
+    }
+
+    /** Étiquette des notifications d'une conversation (messages, Wizz), fixée par le serveur. */
+    static String chatTag(int contactId) {
+        return "openwlm-chat-" + contactId;
     }
 
     static String callTag(int callerId) {

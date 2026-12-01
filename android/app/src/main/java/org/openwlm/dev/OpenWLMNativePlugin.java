@@ -236,6 +236,14 @@ public class OpenWLMNativePlugin extends Plugin {
         call.resolve();
     }
 
+    /** Conversation lue dans l'interface (APK v13+) : ses notifications de message et de Wizz disparaissent. */
+    @PluginMethod
+    public void clearChatNotifications(PluginCall call) {
+        if (!fromTrustedPage(call)) return;
+        OpenWLMNotifications.cancel(getContext(), OpenWLMNotifications.chatTag(call.getInt("contactId", 0)));
+        call.resolve();
+    }
+
     /** Appel établi ou en cours d'établissement : service de premier plan, audio d'appel. */
     @PluginMethod
     public void startOngoingCall(PluginCall call) {

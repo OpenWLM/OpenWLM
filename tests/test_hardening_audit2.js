@@ -190,6 +190,13 @@ test('#6 webrtc_signal : objet trop volumineux rejeté, objet valide relayé', {
   const s2 = await connect(tok(10007, 'ck_b'));
   try {
     await wait(200);
+    // Les signaux ne sont relayés que pendant un appel : appel établi d'abord
+    const ring = onceOrNull(s2, 'incoming_call', 1000);
+    s1.emit('call_request', { target: 10007, signal: 'eyJ0eXBlIjoib2ZmZXIifQ==' });
+    assert.ok(await ring, 'appel présenté');
+    s2.emit('call_accept', { target: 10006 });
+    await wait(150);
+
     let p = onceOrNull(s2, 'webrtc_signal', 400);
     s1.emit('webrtc_signal', { target: 10007, signal: { type: 'offer', sdp: 'x'.repeat(70000) } });
     assert.equal(await p, null, 'objet trop volumineux non relayé');
@@ -197,5 +204,7 @@ test('#6 webrtc_signal : objet trop volumineux rejeté, objet valide relayé', {
     p = onceOrNull(s2, 'webrtc_signal', 700);
     s1.emit('webrtc_signal', { target: 10007, signal: { type: 'offer', sdp: 'abc' } });
     assert.ok(await p, 'objet valide relayé');
+    s1.emit('end_call', { target: 10007 });
+    await wait(150);
   } finally { s1.disconnect(); s2.disconnect(); cleanup(); }
 });

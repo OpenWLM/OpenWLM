@@ -342,6 +342,10 @@ export const registerWebRtcHandlers = (io, socket) => {
     if (!isValidRtcSignal(signal)) {
       return socket.emit('call_error', { message: 'Signal WebRTC invalide ou trop volumineux.' });
     }
+    // Relayé seulement pendant un appel entre eux deux (en cours, ou qui sonne) : sinon un
+    // contact pouvait pousser jusqu'à 64 Ko par signal vers tous les appareils de l'autre
+    const inCall = activeCalls.get(self) === targetId || getPending(self, targetId) || getPending(targetId, self);
+    if (!inCall) return;
 
     if (isUserOnline(targetId)) {
       io.to(getUserRoom(targetId)).emit('webrtc_signal', {

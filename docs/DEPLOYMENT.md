@@ -182,6 +182,23 @@ ALLOWED_ORIGINS=https://app.example.org,https://autre.example.org
 En développement (`NODE_ENV` ni `production` ni `test`), `localhost` et `127.0.0.1` sont
 acceptés sur tout port (Vite sur 5173, Electron en dev).
 
+La même règle s'applique aux requêtes de l'API qui modifient des données (POST, PUT, PATCH,
+DELETE) : venant d'une autre page web (en-tête `Origin` ou `Sec-Fetch-Site`), elles sont
+refusées (`403 origin_rejected`). Les clients sans ces en-têtes (app Android en natif,
+scripts) ne sont pas concernés : ils doivent présenter un jeton valide.
+
+## Services Web Push acceptés (`PUSH_ENDPOINT_HOSTS`)
+
+Un abonnement Web Push ne peut viser que les services Push des navigateurs : Google
+(`fcm.googleapis.com`), Mozilla (`push.services.mozilla.com`), Microsoft
+(`notify.windows.com`) et Apple (`push.apple.com`), sous-domaines compris, en HTTPS sur le
+port 443 et vers des adresses publiques. Le serveur ne contacte ainsi jamais une machine de
+votre réseau. Pour un navigateur qui utiliserait un autre service, ajoutez son hôte :
+
+```
+PUSH_ENDPOINT_HOSTS=push.example.org
+```
+
 ## Portée de la clé d'authentification (`AUTH_KEY_SCOPE`) et changement de domaine
 
 Le mot de passe ne quitte jamais l'appareil : le client en dérive une clé d'authentification

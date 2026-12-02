@@ -26,7 +26,7 @@ import { createEmoticonsRouter } from './routes/emoticons.js';
 import { createPushRouter } from './routes/push.js';
 import { createGamesRouter, activeGames, getGamePlayers } from './routes/games.js';
 import createRtcRouter from './routes/rtc.js';
-import { messageLimits, wizzLimits, winkLimits, ackLimits, privateToggleLimits, cleanupByteBudget, cleanupSenderStorage } from './sockets/messages.js';
+import { messageLimits, messagePushLimits, wizzLimits, winkLimits, ackLimits, privateToggleLimits, cleanupByteBudget, cleanupSenderStorage } from './sockets/messages.js';
 import { cleanupWindow } from './utils/rateWindow.js';
 import { gameMoveLimits, gameEventLimits, GAME_MOVE_WINDOW_MS } from './sockets/games.js';
 import { setupSocketHandlers } from './sockets/index.js';
@@ -206,6 +206,25 @@ app.use((req, res, next) => {
   }
   next();
 });
+// SÉCURITÉ : requêtes qui modifient (POST, PUT, PATCH, DELETE) sur l'API refusées si elles
+// viennent d'une autre page web. Le cookie de session (SameSite=Strict) ne part déjà pas depuis
+// un autre site, mais un autre port ou sous-domaine du même domaine compte comme « même site ».
+// Acceptées : sans en-tête Origin ni Sec-Fetch-Site (app Android en natif, scripts : ils doivent
+// présenter un jeton), la page servie par ce serveur, et ALLOWED_ORIGINS.
+const UNSAFE_METHODS = new Set(['POST', 'PUT', 'PATCH', 'DELETE']);
+app.use('/api', (req, res, next) => {
+  if (!UNSAFE_METHODS.has(req.method)) return next();
+  const origin = req.headers.origin;
+  if (origin) {
+    if (isOriginAllowed(origin) || isSameHostOrigin(origin, req.headers.host)) return next();
+  } else {
+    // Navigateur qui n'envoie pas Origin : se fier à Sec-Fetch-Site quand il est présent
+    const site = req.headers['sec-fetch-site'];
+    if (!site || site === 'same-origin' || site === 'none') return next();
+  }
+  return res.status(403).json({ error: 'Origine de la requête refusée.', code: 'origin_rejected' });
+});
+
 app.use(express.json({ limit: '100kb' }));
 
 // PWA : Service Worker
@@ -297,6 +316,7 @@ const cleanupMemoryMaps = () => {
   // encore pertinents seraient purgés → limite plus permissive que ce qui est annoncé).
   cleanupWindow(messageLimits, 10000, now);
   cleanupWindow(wizzLimits, 60000, now);
+  cleanupWindow(messagePushLimits, 60000, now);
   cleanupWindow(winkLimits, 60000, now);
   cleanupWindow(gameMoveLimits, GAME_MOVE_WINDOW_MS, now);
   cleanupWindow(gameEventLimits, GAME_MOVE_WINDOW_MS, now);

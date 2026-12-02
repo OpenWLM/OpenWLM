@@ -40,8 +40,32 @@ const fileStorage = multer.diskStorage({
 // un client peut envoyer des milliers de champs texte de 1 Mo (défaut busboy) accumulés en
 // mémoire avant la partie fichier → épuisement mémoire. La route n'attend que `file` et
 // quelques champs courts (originalName, fileType, receiverId).
+const QUOTA_BYTES = 1 * 1024 * 1024 * 1024; // 1 Go par expéditeur (fichiers non expirés)
+const usageOf = (senderId) => db.prepare('SELECT COALESCE(SUM(file_size), 0) as total FROM shared_files WHERE sender_id = ?').get(senderId)?.total || 0;
+
+class UploadRefused extends Error {
+  constructor(status, message) { super(message); this.status = status; }
+}
+
+// SÉCURITÉ : autorisation AVANT d'écrire le fichier sur le disque. Le champ `receiverId` doit
+// précéder le fichier dans le formulaire (multer appelle ce filtre au début de la partie
+// fichier, champs précédents déjà lus) : un envoi vers un non-contact, ou au-delà du quota, est
+// refusé sans que ses 100 Mo soient écrits. Les contrôles après écriture restent en place.
+const authorizeUpload = (req, file, cb) => {
+  const receiverId = parseInt(req.body?.receiverId, 10);
+  if (!receiverId || Number.isNaN(receiverId)) return cb(new UploadRefused(400, 'Destinataire manquant ou invalide.'));
+  const check = canInteract(req.user.id, receiverId);
+  if (!check.allowed) return cb(new UploadRefused(403, check.reason));
+  const declared = Number(req.headers['content-length']) || 0;
+  if (usageOf(req.user.id) + declared > QUOTA_BYTES + 64 * 1024) {
+    return cb(new UploadRefused(413, "Quota de stockage dépassé (1 Go). Attendez l'expiration de vos anciens fichiers."));
+  }
+  cb(null, true);
+};
+
 const upload = multer({
   storage: fileStorage,
+  fileFilter: authorizeUpload,
   limits: { fileSize: 100 * 1024 * 1024, files: 1, fields: 8, parts: 10, fieldSize: 4 * 1024, fieldNameSize: 100 }
 });
 
@@ -117,6 +141,7 @@ export const createFilesRouter = () => {
   }, (req, res) => {
     upload.single('file')(req, res, (err) => {
       if (err) {
+        if (err instanceof UploadRefused) return res.status(err.status).json({ error: err.message });
         if (err instanceof multer.MulterError) {
           if (err.code === 'LIMIT_FILE_SIZE') {
             return res.status(413).json({
@@ -160,11 +185,9 @@ export const createFilesRouter = () => {
       const expiresAt = Date.now() + FOUR_HOURS_MS;
 
       // SÉCURITÉ : quota + insertion dans une même transaction (atomicité du contrôle de quota)
-      const QUOTA_BYTES = 1 * 1024 * 1024 * 1024; // 1 Go
       try {
         const currentUsage = db.transaction(() => {
-          const usageRow = db.prepare('SELECT COALESCE(SUM(file_size), 0) as total FROM shared_files WHERE sender_id = ?').get(senderId);
-          const usage = usageRow ? usageRow.total : 0;
+          const usage = usageOf(senderId);
           if (usage + fileSize > QUOTA_BYTES) {
             return usage; // quota dépassé : aucune insertion
           }

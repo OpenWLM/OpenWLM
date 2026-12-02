@@ -195,9 +195,15 @@ export const safeTokenEqual = (a, b) => {
   try { return crypto.timingSafeEqual(bufA, bufB); } catch { return false; }
 };
 
-export const isValidPath = (path) => {
-  return typeof path === 'string' && path.startsWith('/assets/') && !path.includes('..');
-};
+// Avatar et scène : UNIQUEMENT un fichier des dossiers d'images intégrés. Ces valeurs sont
+// affichées chez les contacts dans un `url(...)` CSS : avec l'ancien contrôle (« commence par
+// /assets/ »), une valeur comme `/assets/x), url(https://…` ajoutait une ressource externe
+// chargée chez chaque contact (pistage de leur adresse IP).
+const ASSET_IMAGE = '[A-Za-z0-9_-]{1,64}\\.(?:png|jpe?g|gif|webp)';
+const AVATAR_PATH_RE = new RegExp(`^/assets/usertiles/${ASSET_IMAGE}$`);
+const SCENE_PATH_RE = new RegExp(`^/assets/scenes/${ASSET_IMAGE}$`);
+export const isValidAvatarPath = (p) => typeof p === 'string' && AVATAR_PATH_RE.test(p);
+export const isValidScenePath = (p) => typeof p === 'string' && SCENE_PATH_RE.test(p);
 
 export const canInteract = (senderId, targetId) => {
   const sId = parseInt(senderId, 10);

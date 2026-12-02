@@ -41,13 +41,26 @@ const getExtension = (fileName: string): string => {
 const isSafeDownloadUrl = (url: unknown): url is string =>
   typeof url === 'string' && /^\/api\/files\/download\/[0-9a-f-]{36}\?token=[0-9a-f]{16,128}$/.test(url);
 
-export const isImageFile = (fileData?: FileDataPayload | null): boolean => {
-  if (!fileData) return false;
-  const mime = (fileData.fileType || '').toLowerCase();
-  if (mime.startsWith('image/')) return true;
-  const name = safeFileName(fileData.fileName).toLowerCase();
-  return /\.(png|jpe?g|webp|gif|bmp|svg)$/i.test(name);
+// Aperçu intégré : formats d'image MATRICIELS seulement. Le type vient de l'expéditeur
+// (payload chiffré) : un SVG peut contenir du script, exécuté s'il est ouvert comme document
+// sur l'origine de l'app. SVG et types inconnus s'affichent comme un fichier ordinaire.
+const PREVIEW_MIME_BY_EXT: Record<string, string> = {
+  png: 'image/png', jpg: 'image/jpeg', jpeg: 'image/jpeg', gif: 'image/gif',
+  webp: 'image/webp', bmp: 'image/bmp', avif: 'image/avif'
 };
+const PREVIEW_MIMES = new Set(Object.values(PREVIEW_MIME_BY_EXT));
+
+/** Type MIME sûr pour l'aperçu, ou null si le fichier ne doit pas être affiché comme image. */
+const previewImageMime = (fileData?: FileDataPayload | null): string | null => {
+  if (!fileData) return null;
+  const mime = (fileData.fileType || '').toLowerCase().trim();
+  if (PREVIEW_MIMES.has(mime)) return mime;
+  if (mime && mime !== 'application/octet-stream') return null; // type déclaré non matriciel (SVG…)
+  const ext = safeFileName(fileData.fileName).toLowerCase().match(/\.([a-z0-9]+)$/)?.[1] || '';
+  return PREVIEW_MIME_BY_EXT[ext] || null;
+};
+
+export const isImageFile = (fileData?: FileDataPayload | null): boolean => previewImageMime(fileData) !== null;
 
 export const FileTransferCard: React.FC<FileTransferCardProps> = ({
   fileData,
@@ -127,9 +140,7 @@ export const FileTransferCard: React.FC<FileTransferCardProps> = ({
         throw new Error("Échec du déchiffrement de l'image.");
       }
 
-      const mime = fileData.fileType && fileData.fileType.startsWith('image/') 
-        ? fileData.fileType 
-        : 'image/png';
+      const mime = previewImageMime(fileData) || 'image/png';
       const blob = new Blob([decryptedBuffer], { type: mime });
       const objectUrl = URL.createObjectURL(blob);
       imageBlobRef.current = blob;
@@ -227,8 +238,9 @@ export const FileTransferCard: React.FC<FileTransferCardProps> = ({
 
       // Si c'est une image, alimenter aussi l'aperçu inline
       if (isImage && !imageUrl) {
-        imageBlobRef.current = blob;
-        setImageUrl(URL.createObjectURL(blob));
+        const previewBlob = new Blob([decryptedBuffer], { type: previewImageMime(fileData) || 'image/png' });
+        imageBlobRef.current = previewBlob;
+        setImageUrl(URL.createObjectURL(previewBlob));
       }
 
       if (await saveBlob(blob, fileName || 'fichier_dechiffre')) {

@@ -194,34 +194,68 @@ const dispatchWebPush = async (receiverId, payload, options = {}) => {
   }
 };
 
-// SÉCURITÉ (anti-SSRF) : détection d'adresses IP privées/réservées (v4 + v6)
-const isPrivateIp = (ip) => {
+// SÉCURITÉ (anti-SSRF) : adresses que le serveur ne doit jamais contacter (v4 + v6)
+const ipv4ToInt = (ip) => ip.split('.').reduce((acc, p) => (acc * 256) + Number(p), 0);
+const BLOCKED_V4 = [
+  ['0.0.0.0', 8], ['10.0.0.0', 8], ['100.64.0.0', 10], ['127.0.0.0', 8], ['169.254.0.0', 16],
+  ['172.16.0.0', 12], ['192.0.0.0', 24], ['192.0.2.0', 24], ['192.88.99.0', 24], ['192.168.0.0', 16],
+  ['198.18.0.0', 15], ['198.51.100.0', 24], ['203.0.113.0', 24], ['224.0.0.0', 3]
+].map(([base, bits]) => [ipv4ToInt(base), bits]);
+const isBlockedV4 = (ip) => {
+  const n = ipv4ToInt(ip);
+  return BLOCKED_V4.some(([base, bits]) => Math.floor(n / 2 ** (32 - bits)) === Math.floor(base / 2 ** (32 - bits)));
+};
+export const isPrivateIp = (ip) => {
   if (!ip || typeof ip !== 'string') return false;
-  if (ip.includes(':')) {
-    const l = ip.toLowerCase();
-    // IPv4 encapsulée en IPv6 (::ffff:a.b.c.d) → évaluer la partie IPv4
-    const mapped = l.match(/::ffff:(\d{1,3}\.\d{1,3}\.\d{1,3}\.\d{1,3})$/);
-    if (mapped) return isPrivateIp(mapped[1]);
-    return l === '::1' || l === '::' || l.startsWith('fc') || l.startsWith('fd') || l.startsWith('fe80');
-  }
-  const parts = ip.split('.');
-  if (parts.length !== 4 || parts.some((p) => !/^\d+$/.test(p))) return false; // pas une IPv4 littérale → pas « privé »
-  const [a, b] = parts.map(Number);
-  return a === 0 || a === 10 || a === 127 || (a === 169 && b === 254) ||
-         (a === 172 && b >= 16 && b <= 31) || (a === 192 && b === 168) || a >= 224;
+  const v4 = ip.split('.');
+  if (v4.length === 4 && v4.every((p) => /^\d{1,3}$/.test(p) && Number(p) <= 255)) return isBlockedV4(ip);
+  if (!ip.includes(':')) return false; // ni IPv4 ni IPv6 littérale → pas « privé »
+  let l = ip.toLowerCase().replace(/^\[|\]$/g, '').replace(/%.*$/, '');
+  // IPv4 écrite dans une IPv6 (::ffff:a.b.c.d, 64:ff9b::a.b.c.d…) : jamais un service Push, refus
+  if (/\d{1,3}\.\d{1,3}\.\d{1,3}\.\d{1,3}$/.test(l)) return true;
+  // Développer en 8 groupes de 16 bits
+  const [head, tail] = l.split('::');
+  const h = head ? head.split(':') : [];
+  const t = tail !== undefined && tail ? tail.split(':') : [];
+  if (l.includes('::') ? h.length + t.length > 7 : h.length !== 8) return true; // malformée : refus
+  const groups = [...h, ...Array(8 - h.length - t.length).fill('0'), ...t].map((g) => parseInt(g || '0', 16));
+  if (groups.some((g) => Number.isNaN(g) || g > 0xffff)) return true;
+  const [g0, g1] = groups;
+  if (groups.every((g) => g === 0)) return true; // ::
+  if (groups.slice(0, 7).every((g) => g === 0) && groups[7] === 1) return true; // ::1
+  // ::ffff:x:y (IPv4 mappée en hexadécimal), ::x:y (compatible), 64:ff9b::/96 (NAT64)
+  if (groups.slice(0, 5).every((g) => g === 0) && (groups[5] === 0xffff || groups[5] === 0)) return true;
+  if (g0 === 0x64 && g1 === 0xff9b) return true;
+  if ((g0 & 0xfe00) === 0xfc00) return true; // fc00::/7 (privées)
+  if ((g0 & 0xffc0) === 0xfe80) return true; // fe80::/10 (lien local)
+  if ((g0 & 0xff00) === 0xff00) return true; // ff00::/8 (multicast)
+  if (g0 === 0x2001 && g1 === 0x0db8) return true; // documentation
+  if (g0 === 0x2002) return true; // 6to4 (IPv4 encapsulée)
+  if (g0 === 0x2001 && g1 === 0) return true; // Teredo
+  return false;
 };
 
-// SÉCURITÉ (anti-SSRF) : endpoint Push HTTPS public, ET l'hôte doit résoudre vers une IP publique
-const isAllowedPushEndpoint = async (endpoint) => {
+// Services Push des navigateurs (Chrome/Edge Android, Firefox, Edge Windows, Safari). Un
+// abonnement ne peut viser que ces hôtes : le serveur n'envoie jamais de requête ailleurs (la
+// vérification DNS seule laissait une fenêtre de « DNS rebinding » entre le contrôle et l'envoi).
+// PUSH_ENDPOINT_HOSTS (liste séparée par des virgules) en ajoute d'autres si besoin.
+const PUSH_HOST_SUFFIXES = [
+  'fcm.googleapis.com', 'android.googleapis.com', 'push.services.mozilla.com',
+  'notify.windows.com', 'push.apple.com',
+  ...String(process.env.PUSH_ENDPOINT_HOSTS || '').split(',').map((h) => h.trim().toLowerCase()).filter(Boolean)
+];
+const isKnownPushHost = (host) => PUSH_HOST_SUFFIXES.some((s) => host === s || host.endsWith(`.${s}`));
+
+// SÉCURITÉ (anti-SSRF) : HTTPS, hôte d'un service Push connu, et TOUTES ses adresses publiques
+export const isAllowedPushEndpoint = async (endpoint) => {
   try {
     const u = new URL(String(endpoint));
-    if (u.protocol !== 'https:') return false;
+    if (u.protocol !== 'https:' || u.username || u.password) return false;
+    if (u.port && u.port !== '443') return false;
     const host = u.hostname.toLowerCase();
-    if (!host || host === 'localhost' || host.endsWith('.localhost') || host.endsWith('.local') || host.endsWith('.internal')) return false;
-    if (host.startsWith('[') || host.includes(':')) return false; // littéraux IPv6
-    if (isPrivateIp(host)) return false;
-    const { address } = await dns.promises.lookup(host);
-    if (isPrivateIp(address)) return false;
+    if (!isKnownPushHost(host)) return false;
+    const addresses = await dns.promises.lookup(host, { all: true });
+    if (!addresses.length || addresses.some(({ address }) => isPrivateIp(address))) return false;
     return true;
   } catch {
     return false;

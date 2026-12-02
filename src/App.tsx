@@ -3,6 +3,7 @@ import axios from 'axios';
 import { io, Socket } from 'socket.io-client';
 import Auth from './components/Auth';
 import './WLM.css';
+import { sceneBackground, conversationBackground } from './utils/assetPaths';
 import SoundManager from './utils/SoundManager';
 import LocalDB from './utils/LocalDB';
 import { fetchVault, parseVault } from './utils/vaultAccess';
@@ -3630,11 +3631,13 @@ const App: React.FC = () => {
       if (abort.signal.aborted) return;
 
       // 3. Téléverser le blob chiffré sur le serveur (Zero-Knowledge)
+      // Champs AVANT le fichier : le serveur vérifie le destinataire et le quota avant d'écrire
+      // le moindre octet sur son disque
       const formData = new FormData();
-      formData.append('file', encryptedBlob, file.name);
       formData.append('receiverId', chatId.toString());
       formData.append('originalName', file.name);
       formData.append('fileType', file.type || 'application/octet-stream');
+      formData.append('file', encryptedBlob, file.name);
 
       // Auth via le cookie HttpOnly (user.token est souvent absent : le login ne renvoie
       // le JWT qu'en cookie). Ne jamais envoyer « Bearer undefined » → 403 côté serveur.
@@ -4918,7 +4921,7 @@ const App: React.FC = () => {
 
         {/* En-tête Profil (Avatar, Nom, PSM) */}
         <div className="wlm-header-main">
-          <div className="header-scene" style={{ backgroundImage: `url(${myScene})` }}></div>
+          <div className="header-scene" style={{ backgroundImage: sceneBackground(myScene) }}></div>
           <div className="folded-corner" onClick={() => setShowSceneModal(true)} title={t.roster.changeSceneTooltip}></div>
           
           <div className="header-content-inner">
@@ -5109,10 +5112,10 @@ const App: React.FC = () => {
             <div className="conversation-split-view" onPaste={handlePaste}>
               <div className="conversation-chat-column">
                 {/* Zone principale de discussion */}
-                <div className="chat-main-area" style={convBg ? { backgroundImage: `url(/assets/backgrounds/${convBg})`, backgroundSize: 'cover' } : {}}>
+                <div className="chat-main-area" style={convBg ? { backgroundImage: conversationBackground(convBg), backgroundSize: 'cover' } : {}}>
                
                {/* En-tête de la discussion (Avatar & PSM du contact) */}
-               <div className="conv-header-area" style={{ backgroundImage: `url(${activeContact.scene})`, backgroundSize: 'cover', backgroundPosition: 'center' }}>
+               <div className="conv-header-area" style={{ backgroundImage: sceneBackground(activeContact.scene), backgroundSize: 'cover', backgroundPosition: 'center' }}>
                   <div className="conv-header-overlay"></div>
                   <div className="conv-header-content" style={{ display: 'flex', alignItems: 'flex-end', width: '100%' }}>
                      <div className={`conv-avatar-box ${activeContact.status || 'online'}`} style={{ position: 'relative' }}>

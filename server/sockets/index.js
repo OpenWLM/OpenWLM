@@ -5,7 +5,8 @@ import {
   isUserOnline, 
   addUserSocket, 
   removeUserSocket,
-  socketToUser
+  socketToUser,
+  userSockets
 } from '../sessionStore.js';
 import { SECRET, parseCookies } from '../middleware/auth.js';
 import { activeGames, getGamePlayers, pendingGameInvites } from '../routes/games.js';
@@ -44,6 +45,9 @@ export const setupSocketHandlers = (io, broadcastStatusToContacts) => {
     if (changed) broadcastStatusToContacts(userId, { ...toPublicUserDTO(user), signedIn });
   };
 
+  // Connexions simultanées par compte (onglets, fenêtres détachées, téléphone, PC…)
+  const MAX_SOCKETS_PER_USER = 20;
+
   // Middleware d'authentification Socket.IO
   io.use((socket, next) => {
     let token = socket.handshake.auth?.token;
@@ -65,6 +69,15 @@ export const setupSocketHandlers = (io, broadcastStatusToContacts) => {
         const revoked = new Error("Session révoquée. Veuillez vous reconnecter.");
         revoked.data = { code: 'session_revoked' }; // lu par le client (connect_error)
         return next(revoked);
+      }
+
+      // Au plus MAX_SOCKETS_PER_USER connexions par compte : au-delà, la plus ancienne est
+      // fermée (une connexion légitime l'emporte toujours sur une connexion « fantôme »)
+      const existing = userSockets.get(Number(dbUser.id));
+      if (existing && existing.size >= MAX_SOCKETS_PER_USER) {
+        const oldest = io.sockets.sockets.get(existing.values().next().value);
+        if (oldest) oldest.disconnect(true);
+        else existing.delete(existing.values().next().value);
       }
 
       socket.user = dbUser;

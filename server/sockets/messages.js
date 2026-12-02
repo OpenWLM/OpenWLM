@@ -24,6 +24,11 @@ const securityWarn = (userId, message) => {
 export const wizzLimits = new Map();   // Wizz uniquement — 3 / 60 s
 export const winkLimits = new Map();   // Winks uniquement — 7 / 60 s
 export const messageLimits = new Map(); // Messages — 20 / 10 s
+// Notifications Push de message par paire expéditeur→destinataire : 6 / 60 s. Au-delà, le
+// message est remis normalement mais sans nouveau Push (la notification affichée, même
+// étiquette, signale déjà la conversation) : un contact ne fait plus sonner un téléphone
+// 120 fois par minute.
+export const messagePushLimits = new Map();
 // Accusés (remis / lu) et bascule du mode privé : 60 / 10 s et 10 / 10 s. Sans limite, un
 // contact pouvait déclencher en boucle des lectures/écritures SQLite et des événements chez
 // l'autre (mode privé qui clignote).
@@ -33,7 +38,7 @@ export const ackLimits = new Map();
 const privateReadDispatched = new Map();
 const PRIVATE_READ_MAX_PAIRS = 10000;
 export const privateToggleLimits = new Map();
-// Volume persisté par expéditeur : 24 Mo glissants sur 10 min (≈ 30 messages vocaux de 90 s).
+// Volume envoyé par expéditeur (messages stockés ET privés relayés) : 24 Mo glissants sur 10 min (≈ 30 messages vocaux de 90 s).
 // Les messages ne sont ni purgés ni soumis à quota : sans cette borne, deux comptes
 // complices remplissaient le disque à ~1 Mo par message.
 export const messageByteLimits = new Map();
@@ -211,7 +216,9 @@ export const registerMessageHandlers = (io, socket) => {
       return;
     }
     const messageBytes = (text ? text.length : 0) + (audio ? audio.length : 0);
-    if (!finalIsPrivate && !byteBudgetAllows(senderId, messageBytes)) {
+    // Budget de volume compté AUSSI en mode privé (rien n'est stocké, mais tout est relayé à
+    // chaque appareil du destinataire : ~1,8 Mo/s possibles sans cette borne)
+    if (!byteBudgetAllows(senderId, messageBytes)) {
       if (typeof callback === 'function') callback({ success: false, error: "Volume de messages trop important, réessayez plus tard.", code: 'quota' });
       return;
     }
@@ -292,7 +299,7 @@ export const registerMessageHandlers = (io, socket) => {
       } catch (_) {}
     }
 
-    dispatchPushNotification(receiverId, {
+    if (isAllowed(messagePushLimits, `${senderId}:${receiverId}`, 6, 60000)) dispatchPushNotification(receiverId, {
       title: `${pushSenderName} - OpenWLM`,
       body: pushBody,
       l10n: pushKey,

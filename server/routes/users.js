@@ -14,7 +14,8 @@ import {
   revokeSessionsAccountLimiter,
   profileUpdateAccountLimiter,
   canInteract, 
-  isValidPath, 
+  isValidAvatarPath,
+  isValidScenePath,
   hashPassword, 
   verifyPasswordHash,
   migrateAuthKeyAccountLimiter,
@@ -486,8 +487,8 @@ export const createUsersRouter = ({ io, broadcastStatusToContacts, isProd }) => 
     if (nickname !== undefined && !isValidFormattedField(nickname, 50, 300)) return res.status(400).json({ error: "Surnom invalide (max 50 caractères).", code: 'nickname_invalid' });
     if (psm !== undefined && !isValidFormattedField(psm, 150, 600)) return res.status(400).json({ error: "Message personnel invalide (max 150 caractères)." });
 
-    if (avatar && !isValidPath(avatar)) return res.status(400).json({ error: "Image d'avatar invalide." });
-    if (scene && !isValidPath(scene)) return res.status(400).json({ error: "Scène invalide." });
+    if (avatar && !isValidAvatarPath(avatar)) return res.status(400).json({ error: "Image d'avatar invalide." });
+    if (scene && !isValidScenePath(scene)) return res.status(400).json({ error: "Scène invalide." });
 
     const allowedStatus = ['online', 'busy', 'away', 'offline'];
 

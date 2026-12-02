@@ -75,27 +75,32 @@ test('webrtc_signal/call_request : signal invalide ou trop gros rejeté, signal 
   try {
     await wait(200);
 
-    // 1) Signal trop volumineux -> rejeté
+    // 0) Signal valide mais AUCUN appel entre eux -> non relayé
     let p = onceOrNull(s2, 'webrtc_signal', 400);
-    s1.emit('webrtc_signal', { target: IDS.b, signal: 'x'.repeat(70000) });
-    assert.equal(await p, null, 'un signal hors borne doit être rejeté');
-
-    // 2) Signal valide (chaîne bornée) -> relayé
-    p = onceOrNull(s2, 'webrtc_signal', 700);
     s1.emit('webrtc_signal', { target: IDS.b, signal: 'eyJ0eXBlIjoiaWNlLWNhbmRpZGF0ZSJ9' });
-    const got = await p;
-    assert.ok(got && got.signal, 'un signal valide doit être relayé');
+    assert.equal(await p, null, 'pas de relais de signal hors appel');
 
-    // 3) call_request trop volumineux -> non relayé
+    // 1) call_request trop volumineux -> non relayé
     p = onceOrNull(s2, 'incoming_call', 400);
     s1.emit('call_request', { target: IDS.b, signal: 'y'.repeat(70000) });
     assert.equal(await p, null, 'un call_request hors borne ne doit pas être relayé');
 
-    // 4) call_request valide -> relayé
+    // 2) call_request valide -> relayé
     p = onceOrNull(s2, 'incoming_call', 700);
     s1.emit('call_request', { target: IDS.b, signal: 'eyJ0eXBlIjoib2ZmZXIifQ==' });
     const call = await p;
     assert.ok(call && call.caller === IDS.a, 'un call_request valide doit être relayé');
+
+    // 3) Pendant la sonnerie : signal trop volumineux -> rejeté
+    p = onceOrNull(s2, 'webrtc_signal', 400);
+    s1.emit('webrtc_signal', { target: IDS.b, signal: 'x'.repeat(70000) });
+    assert.equal(await p, null, 'un signal hors borne doit être rejeté');
+
+    // 4) Pendant la sonnerie : signal valide (chaîne bornée) -> relayé
+    p = onceOrNull(s2, 'webrtc_signal', 700);
+    s1.emit('webrtc_signal', { target: IDS.b, signal: 'eyJ0eXBlIjoiaWNlLWNhbmRpZGF0ZSJ9' });
+    const got = await p;
+    assert.ok(got && got.signal, 'un signal valide doit être relayé');
     // Appel pris puis raccroché (une coupure pendant la sonnerie impose un délai avant de
     // rappeler, ce qui gênerait le test suivant)
     s2.emit('call_accept', { target: IDS.a });

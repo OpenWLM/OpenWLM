@@ -248,6 +248,8 @@ app.use(express.static(path.join(__dirname, '../dist'), {
   // Les audios de winks (.webm) sont joués via <audio> → MIME audio/webm
   setHeaders: (res, filePath) => {
     if (filePath.endsWith('.webm')) res.setHeader('Content-Type', 'audio/webm');
+    // La page pointe vers les scripts (nom haché) du dernier build : toujours revalidée
+    if (filePath.endsWith('.html')) res.setHeader('Cache-Control', 'no-cache');
   }
 }));
 
@@ -370,8 +372,15 @@ app.use((req, res, next) => {
   if (req.path.startsWith('/api') || req.path.startsWith('/socket.io')) {
     return next();
   }
+  // Fichier absent (script d'un ancien build, après un déploiement) : 404, pas la page. Servie
+  // à la place d'un script, elle était mise en cache par le service worker sous le nom du
+  // script, et une page encore liée à l'ancien build restait blanche.
+  if (req.path.startsWith('/assets/') || path.extname(req.path)) {
+    return res.status(404).type('text/plain').send('Not Found');
+  }
   const indexPath = path.join(__dirname, '../dist/index.html');
   if (fs.existsSync(indexPath)) {
+    res.setHeader('Cache-Control', 'no-cache');
     return res.sendFile(indexPath);
   }
   next();

@@ -4,7 +4,8 @@
  * et la mise en cache haute-performance des sons et icônes rétro.
  */
 
-const CACHE_NAME = 'openwlm-v8';
+// v9 : purge des pages HTML mises en cache à la place de scripts d'anciens builds (écran blanc)
+const CACHE_NAME = 'openwlm-v9';
 // Préférences lues par le service worker (langue de l'app), écrites par la page : jamais purgé
 const PREFS_CACHE = 'openwlm-prefs';
 
@@ -26,6 +27,12 @@ const PRECACHE_ASSETS = [
   '/assets/sounds/newalert.mp3',
   '/assets/sounds/outgoing.mp3'
 ];
+
+const isHtml = (response) => (response.headers.get('content-type') || '').includes('text/html');
+// Jamais une page HTML sous le nom d'un fichier (script, image) : renvoyée par un serveur à la
+// place d'un fichier absent, elle serait resservie depuis le cache indéfiniment
+const isCacheableAsset = (response) =>
+  !!response && response.status === 200 && response.type === 'basic' && !isHtml(response);
 
 // Installation : pré-chargement des ressources essentielles
 self.addEventListener('install', (event) => {
@@ -69,9 +76,18 @@ self.addEventListener('fetch', (event) => {
   }
 
   // 2. Navigation vers des pages HTML (Mode Navigation)
+  // Réseau d'abord ; la dernière page reçue sert de repli hors ligne. Le repli était la page
+  // pré-mise en cache à l'installation du service worker, jamais rafraîchie : liée aux scripts
+  // d'un build supprimé depuis, elle restait blanche (retour dans l'app sans réseau).
   if (request.mode === 'navigate') {
     event.respondWith(
-      fetch(request).catch(() => {
+      fetch(request).then((response) => {
+        if (response && response.ok && response.type === 'basic' && isHtml(response)) {
+          const copy = response.clone();
+          caches.open(CACHE_NAME).then((cache) => cache.put('/index.html', copy)).catch(() => {});
+        }
+        return response;
+      }).catch(() => {
         return caches.match('/index.html');
       })
     );
@@ -94,7 +110,7 @@ self.addEventListener('fetch', (event) => {
         if (cachedResponse) {
           // Si présent dans le cache, on le retourne immédiatement, et on met à jour en tâche de fond
           fetch(request).then((networkResponse) => {
-            if (networkResponse && networkResponse.status === 200) {
+            if (isCacheableAsset(networkResponse)) {
               caches.open(CACHE_NAME).then((cache) => {
                 cache.put(request, networkResponse);
               });
@@ -105,7 +121,7 @@ self.addEventListener('fetch', (event) => {
 
         // Sinon récupération réseau puis mise en cache
         return fetch(request).then((networkResponse) => {
-          if (!networkResponse || networkResponse.status !== 200 || networkResponse.type !== 'basic') {
+          if (!isCacheableAsset(networkResponse)) {
             return networkResponse;
           }
           const responseToCache = networkResponse.clone();

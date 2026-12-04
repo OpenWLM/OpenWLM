@@ -26,5 +26,7 @@
     <div id="root"></div>
     
     <script type="module" src="/src/main.tsx"></script>
+    <!-- Hors bundle : reprend la main si l'interface ne démarre pas (écran blanc) -->
+    <script src="/boot-check.js" defer></script>
   </body>
 </html>

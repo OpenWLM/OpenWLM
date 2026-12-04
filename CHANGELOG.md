@@ -9,7 +9,7 @@ This project adheres to [Semantic Versioning](https://semver.org/).
 
 ---
 
-## [Unreleased]
+## [2.1.0] - 2026-12-04
 
 ### Server update
 - **Security review (P1)**: `server/` changed and `engine.io` updated in `package-lock.json` (no route added, WAF rules unchanged): deploy (`npm ci`) and restart the service.

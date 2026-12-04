@@ -9,7 +9,7 @@ Ce projet respecte les principes de [Semantic Versioning](https://semver.org/lan
 
 ---
 
-## [Non publié]
+## [2.1.0] - 2026-12-04
 
 ### Mise à jour du serveur
 - **Revue de sécurité (P1)** : `server/` modifié et `engine.io` mis à jour dans `package-lock.json` (aucune route ajoutée, règles WAF inchangées) : déployer (`npm ci`) et redémarrer le service.

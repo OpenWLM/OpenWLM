@@ -140,9 +140,9 @@ export async function subscribeToWebPush(vapidPublicKey?: string): Promise<{ suc
     }
 
     return { success: true, subscription };
-  } catch (err: any) {
+  } catch (err) {
     console.warn('[PushNotificationManager] Erreur lors de l\'abonnement Push:', err);
-    return { success: false, error: err.message || 'Échec abonnement push' };
+    return { success: false, error: (err as Error | undefined)?.message || 'Échec abonnement push' };
   }
 }
 
@@ -192,8 +192,8 @@ export async function sendTestWebPush(): Promise<{ success: boolean; count?: num
       return { success: false, error: data.error, status: res.status };
     }
     return { success: true, count: data.count };
-  } catch (err: any) {
-    return { success: false, error: err.message };
+  } catch (err) {
+    return { success: false, error: (err as Error | undefined)?.message };
   }
 }
 

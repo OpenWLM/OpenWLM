@@ -98,6 +98,7 @@ export const FileTransferCard: React.FC<FileTransferCardProps> = ({
   const [remaining, setRemaining] = useState(calculateRemaining);
 
   useEffect(() => {
+    // eslint-disable-next-line react-hooks/set-state-in-effect -- recalcul quand l'échéance ou la langue change
     setRemaining(calculateRemaining());
   }, [calculateRemaining]);
 
@@ -156,6 +157,7 @@ export const FileTransferCard: React.FC<FileTransferCardProps> = ({
   // Déclenchement automatique pour les images standard (<= 10 Mo)
   useEffect(() => {
     if (isImage && !isHeavyImage && !imageUrl && !autoLoadError && !remaining.expired && myPrivateKey) {
+      // eslint-disable-next-line react-hooks/set-state-in-effect -- chargement automatique de l'aperçu (déchiffrement asynchrone)
       loadDecryptedImage();
     }
   }, [isImage, isHeavyImage, imageUrl, autoLoadError, remaining.expired, myPrivateKey, loadDecryptedImage]);

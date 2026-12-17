@@ -1,9 +1,5 @@
 import Database from 'better-sqlite3';
-import path from 'path';
-import { fileURLToPath } from 'url';
 
-const __filename = fileURLToPath(import.meta.url);
-const __dirname = path.dirname(__filename);
 
 export const db = new Database('messenger.db');
 // SQLite n'applique les clés étrangères (ON DELETE CASCADE des abonnements Push, jetons FCM,
@@ -132,12 +128,12 @@ try {
 
 try {
   db.exec("ALTER TABLE users ADD COLUMN global_private INTEGER DEFAULT 0;");
-} catch(e) {}
+} catch {}
 
 // SÉCURITÉ : Colonne de révocation des sessions JWT
 try {
   db.exec("ALTER TABLE users ADD COLUMN token_version INTEGER DEFAULT 0;");
-} catch(e) {}
+} catch {}
 
 // App Android : l'installation sait retirer une notification quand la conversation est lue
 // ailleurs (Push « chat_read », APK v13+). Les APK plus anciens l'afficheraient comme un message.
@@ -180,14 +176,14 @@ export const logRecoveryEvent = (userId, event, { detail = null, ip = null } = {
 // STATUTS DE MESSAGES (envoyé / remis / lu)
 try {
   db.exec("ALTER TABLE messages ADD COLUMN delivery_status TEXT DEFAULT 'sent';");
-} catch(e) {}
+} catch {}
 
 // IDENTIFIANT D'ENVELOPPE (mid) : permet de dédupliquer les renvois « Non envoyé ».
 // Le renvoi réutilise le mid d'origine ; un index unique (sender_id, mid) rend
 // l'écriture idempotente et empêche un doublon si l'accusé initial s'est perdu.
 try {
   db.exec("ALTER TABLE messages ADD COLUMN mid TEXT;");
-} catch(e) {}
+} catch {}
 try {
   db.exec("CREATE UNIQUE INDEX IF NOT EXISTS idx_messages_sender_mid ON messages(sender_id, mid) WHERE mid IS NOT NULL;");
   // Quota de stockage par expéditeur (somme des messages persistés)

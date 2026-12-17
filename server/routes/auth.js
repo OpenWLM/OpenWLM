@@ -65,7 +65,7 @@ export const createAuthRouter = ({ io, broadcastStatusToContacts, isProd }) => {
       // POST /api/user/vault). Un cookie volé ne permet plus d'emporter le coffre pour attaquer
       // le mot de passe hors ligne.
       res.json({ success: true, user: toPublicUserDTO(user) });
-    } catch (err) {
+    } catch {
       res.status(500).json({ error: "Erreur serveur." });
     }
   });

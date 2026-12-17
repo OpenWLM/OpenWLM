@@ -78,7 +78,7 @@ export async function requestSystemNotificationPermission(): Promise<Notificatio
   try {
     let result: NotificationPermission;
     const req = Notification.requestPermission();
-    if (req && typeof (req as any).then === 'function') {
+    if (req && typeof (req as unknown as { then?: unknown } | undefined)?.then === 'function') {
       result = await req;
     } else {
       result = await new Promise<NotificationPermission>((resolve) => {
@@ -124,7 +124,7 @@ export async function showSystemNotification(params: {
   body: string;
   icon?: string;
   tag?: string;
-  data?: any;
+  data?: Record<string, unknown>;
   onClick?: () => void;
 }): Promise<boolean> {
   if (!isSystemNotificationSupported()) return false;

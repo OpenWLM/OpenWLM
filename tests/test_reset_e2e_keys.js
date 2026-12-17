@@ -44,7 +44,6 @@ let db;
 let aliceId;
 let bobId;
 let tokenAlice;
-let tokenBob;
 const sockets = [];
 
 // Helper pour hachage PBKDF2 conforme à server/index.js
@@ -137,7 +136,6 @@ before(async () => {
   db.prepare("INSERT INTO contacts (user_id, contact_id, status) VALUES (?, ?, 1)").run(bobId, aliceId);
 
   tokenAlice = jwt.sign({ id: aliceId, tv: 0 }, JWT_SECRET, { expiresIn: '1h' });
-  tokenBob = jwt.sign({ id: bobId, tv: 0 }, JWT_SECRET, { expiresIn: '1h' });
 });
 
 after(() => {
@@ -311,7 +309,6 @@ test('3. Détection de changement de clé & invalidation de statut chez le conta
   let keyAlertContactId = null;
 
   // Réception de la nouvelle clé publique d'Alice
-  const incomingPub = newKey;
   const currentRecord = bobVerifiedContacts[aliceId];
 
   if (currentRecord.fingerprint && currentRecord.fingerprint !== newFp) {

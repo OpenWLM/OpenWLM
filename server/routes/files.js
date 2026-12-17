@@ -23,7 +23,7 @@ if (!fs.existsSync(htaccessPath)) {
     // en direct), donc ce .htaccess ne bloque rien ici. Il ne sert qu'au cas où un reverse
     // proxy mal configuré viendrait à exposer uploads/ statiquement. Ne pas s'y fier.
     fs.writeFileSync(htaccessPath, 'Deny from all\nOptions -Indexes -ExecCGI\n');
-  } catch (e) {}
+  } catch {}
 }
 
 const fileStorage = multer.diskStorage({
@@ -103,7 +103,7 @@ export const cleanupOrphanUploads = () => {
           fs.unlinkSync(full);
           console.log(`[Fichiers E2EE] Purge fichier orphelin: ${entry.name}`);
         }
-      } catch (e) {}
+      } catch {}
     }
   } catch (err) {
     console.error("Erreur nettoyage orphelins:", err);
@@ -246,7 +246,7 @@ export const createFilesRouter = () => {
     if (Date.now() > fileRecord.expires_at) {
       const filePath = path.join(UPLOADS_DIR, fileRecord.filename);
       if (fs.existsSync(filePath)) {
-        try { fs.unlinkSync(filePath); } catch (e) {}
+        try { fs.unlinkSync(filePath); } catch {}
       }
       db.prepare('DELETE FROM shared_files WHERE id = ?').run(fileId);
       return res.status(410).json({ error: "Ce lien de téléchargement a expiré (validité 4H max)." });

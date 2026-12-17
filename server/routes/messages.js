@@ -21,14 +21,14 @@ export const createMessagesRouter = () => {
         SET delivery_status = 'delivered' 
         WHERE sender_id = ? AND receiver_id = ? AND delivery_status = 'sent'
       `).run(cId, uId);
-    } catch(e) {}
+    } catch {}
 
     // 2. Curseur de lecture du contact
     let contactLastReadId = 0;
     try {
       const cursor = db.prepare('SELECT last_read_message_id FROM conversation_read_cursors WHERE user_id = ? AND contact_id = ?').get(cId, uId);
       if (cursor) contactLastReadId = Number(cursor.last_read_message_id) || 0;
-    } catch(e) {}
+    } catch {}
 
     // Pagination : les `limit` derniers messages (300 par défaut, 1000 au plus), ou ceux qui
     // précèdent le message `before`. L'en-tête X-Has-More indique s'il en reste de plus anciens.
@@ -117,10 +117,10 @@ export const createMessagesRouter = () => {
 
       try {
         db.prepare('DELETE FROM conversation_read_cursors WHERE (user_id = ? AND contact_id = ?) OR (user_id = ? AND contact_id = ?)').run(userId, cId, cId, userId);
-      } catch(e) {}
+      } catch {}
 
       res.json({ success: true });
-    } catch (err) {
+    } catch {
       res.status(500).json({ error: "Erreur lors de la suppression de l'historique." });
     }
   });

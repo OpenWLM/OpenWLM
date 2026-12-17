@@ -3,9 +3,6 @@ import assert from 'node:assert';
 import fs from 'fs';
 import path from 'path';
 
-// Import decision logic directly
-const notificationManagerFile = fs.readFileSync(path.join(process.cwd(), 'src/utils/NotificationManager.ts'), 'utf8');
-
 // Dynamic evaluation of pure TypeScript function in Node.js
 function createDecisionTester() {
   const code = `

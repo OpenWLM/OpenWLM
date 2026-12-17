@@ -630,7 +630,7 @@ export const calculatePublicKeyFingerprint = async (publicKeyJwk: JsonWebKey | n
 
   const subtle = (typeof window !== 'undefined' && window.crypto?.subtle) 
     ? window.crypto.subtle 
-    : (globalThis as any).crypto?.subtle;
+    : (globalThis as { crypto?: Crypto }).crypto?.subtle;
 
   if (!subtle) {
     throw new Error("Web Crypto Subtle non disponible");

@@ -22,8 +22,8 @@ export interface CallsApi {
   setActiveCallId: Dispatch<SetStateAction<number | null>>;
   isReceivingCall: boolean;
   setIsReceivingCall: Dispatch<SetStateAction<boolean>>;
-  callSignal: any;
-  setCallSignal: Dispatch<SetStateAction<any>>;
+  callSignal: unknown;
+  setCallSignal: Dispatch<SetStateAction<unknown>>;
   isAudioOnly: boolean;
   setIsAudioOnly: Dispatch<SetStateAction<boolean>>;
   handleStartCall: (audioOnly: boolean) => void;
@@ -39,7 +39,7 @@ export function useCalls({ user, activeChatId }: UseCallsOptions): CallsApi {
   const { t } = useI18n();
   const [activeCallId, setActiveCallId] = useState<number | null>(null);
   const [isReceivingCall, setIsReceivingCall] = useState(false);
-  const [callSignal, setCallSignal] = useState<any>(null);
+  const [callSignal, setCallSignal] = useState<unknown>(null);
   const [isAudioOnly, setIsAudioOnly] = useState(false);
 
   /**

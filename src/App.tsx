@@ -19,7 +19,8 @@ import {
   calculatePublicKeyFingerprint,
   formatSafetyNumber,
   decryptFromLocal,
-  encryptForLocal
+  encryptForLocal,
+  type PrivateKeySource
 } from './utils/Security';
 import E2EEKeyStorage from './utils/E2EEKeyStorage';
 import { type EnvelopeStatus } from './utils/MessageEnvelope';
@@ -172,6 +173,36 @@ const VOICE_CLIP_MAX_MS = 90_000;
 /** Verdicts pour lesquels un contenu est affiché (les deux derniers avec avertissement). */
 // Seuls les messages signés et vérifiés sont affichés ; tout le reste est refusé.
 const DISPLAYABLE_AUTH: ReadonlySet<EnvelopeStatus> = new Set<EnvelopeStatus>(['verified']);
+
+/** Clés E2EE de la session : `privateKeyJwk` contient en pratique la CryptoKey non extractible. */
+type SessionKeys = { publicKeyJwk: JsonWebKey; privateKeyJwk: PrivateKeySource; privateKey?: CryptoKey; signingKey?: CryptoKey | null };
+
+/** Contenu déchiffré d'un message (champs déjà filtrés par sanitizeDecryptedPayload). */
+type DecryptedPayload = {
+  type?: string;
+  text?: string;
+  audio?: string | null;
+  style?: Message['style'] | string;
+  fileId?: string;
+  fileName?: string;
+  customEmoticons?: Record<string, CustomEmoticonPayload>;
+};
+
+/** Émoticône personnelle : ligne du serveur (snake_case) ou enregistrement local (camelCase). */
+type EmoticonRow = {
+  id: string;
+  shortcut: string;
+  keyBase64?: string;
+  encrypted_key?: string | null;
+  mime_type?: string;
+  mimeType?: string;
+  width?: number;
+  height?: number;
+  is_animated?: number;
+  isAnimated?: number;
+  created_at?: number;
+  createdAt?: number;
+};
 
 
 const formatMessageTime = (rawTimestamp: string | number | undefined, fallbackTime?: string): string => {
@@ -511,7 +542,7 @@ const App: React.FC = () => {
   const [persistenceNotice, setPersistenceNotice] = useState<string | null>(null);
   // Clés mémorisées scellées par l'appareil (Windows Hello, Touch ID, empreinte / code Android,
   // cf. DeviceLock.ts) : session serveur confirmée, clé privée à déverrouiller avant d'entrer
-  const [lockedSession, setLockedSession] = useState<{ serverUser: any; token: string; protectedKey: ProtectedKeyBlob } | null>(null);
+  const [lockedSession, setLockedSession] = useState<{ serverUser: User; token: string; protectedKey: ProtectedKeyBlob } | null>(null);
   // Les clés de CETTE session viennent d'un enregistrement scellé (re-verrouillage possible)
   const [deviceLockActive, setDeviceLockActive] = useState(false);
   const [deviceLockMethod, setDeviceLockMethod] = useState<DeviceLockMethod | null>(null);
@@ -687,6 +718,7 @@ const App: React.FC = () => {
     }
     const newState = !isPrivateMode[chatId];
     setIsPrivateMode(prev => ({ ...prev, [chatId]: newState }));
+    // eslint-disable-next-line react-hooks/purity -- appelé dans un gestionnaire de clic, pas pendant le rendu
     privacyToggledAtRef.current[chatId] = Date.now();
     // Le contact peut garder la conversation privée de son côté
     const stillPrivate = newState || activeContact?.their_private === 1;
@@ -764,9 +796,9 @@ const App: React.FC = () => {
   
 
   // --- ÉTAT DE LA SÉCURITÉ (E2E) ---
-  const [publicKeysCache, setPublicKeysCache] = useState<Record<number, any>>({});
-  const [myKeys, setMyKeys] = useState<{ publicKeyJwk: any; privateKeyJwk: any; privateKey?: CryptoKey; signingKey?: CryptoKey | null } | null>(null);
-  const myKeysRef = useRef<{ publicKeyJwk: any; privateKeyJwk: any; privateKey?: CryptoKey; signingKey?: CryptoKey | null } | null>(null);
+  const [publicKeysCache, setPublicKeysCache] = useState<Record<number, JsonWebKey>>({});
+  const [myKeys, setMyKeys] = useState<SessionKeys | null>(null);
+  const myKeysRef = useRef<SessionKeys | null>(null);
   useEffect(() => { myKeysRef.current = myKeys; }, [myKeys]);
 
   // ---- MESSAGES SIGNÉS (enveloppe v2) ----------------------------------------------
@@ -888,6 +920,7 @@ const App: React.FC = () => {
       map[c.id] = globalPrivateMode || !!isPrivateMode[c.id] || c.global_private === 1 || c.their_private === 1;
     });
     return map;
+  // eslint-disable-next-line react-hooks/preserve-manual-memoization -- useMemo conservé tel quel ; le compilateur React se contente de ne pas l'optimiser
   }, [contacts, isPrivateMode, globalPrivateMode]);
 
   // Domaine jeux (partie active, invitations, reprise) — extrait dans un hook dédié.
@@ -1215,7 +1248,7 @@ const App: React.FC = () => {
 
         // 1. Tenter de synchroniser la session avec le serveur via le cookie HttpOnly
         let sessionToken = '';
-        let serverUser: any = null;
+        let serverUser: User | null = null;
         // Seule une RÉPONSE du serveur peut invalider l'appareil mémorisé : une erreur réseau
         // (mode avion, serveur injoignable, 502) le laissait croire à une session expirée et
         // effaçait « se souvenir de cet appareil ».
@@ -1292,7 +1325,7 @@ const App: React.FC = () => {
               setMyKeys({
                 publicKeyJwk,
                 privateKey: privateCryptoKey,
-                privateKeyJwk: privateCryptoKey as any,
+                privateKeyJwk: privateCryptoKey,
                 signingKey: keyRes.data.signingCryptoKey ?? null
               });
               setUser({ ...serverUser, token: sessionToken, rememberMe: true });
@@ -1346,7 +1379,7 @@ const App: React.FC = () => {
       const privateCryptoKey = await importPrivateCryptoKey(privJwk, false);
       const signingKey = await importPrivateKeyForSigning(privJwk);
       const serverPub = typeof locked.serverUser.public_key === 'string' ? JSON.parse(locked.serverUser.public_key) : locked.serverUser.public_key;
-      setMyKeys({ publicKeyJwk: serverPub, privateKey: privateCryptoKey, privateKeyJwk: privateCryptoKey as any, signingKey });
+      setMyKeys({ publicKeyJwk: serverPub, privateKey: privateCryptoKey, privateKeyJwk: privateCryptoKey, signingKey });
       setUser({ ...locked.serverUser, token: locked.token, rememberMe: true });
       setDeviceLockActive(true);
       setLockedSession(null);
@@ -1500,7 +1533,7 @@ const App: React.FC = () => {
     axios.post('/api/logout-device').catch(() => { /* hors ligne : le cookie expirera */ });
   };
 
-  const handleUserLogin = async (loggedInUser: any, vaultKey: CryptoKey, authKeyHex: string) => {
+  const handleUserLogin = async (loggedInUser: User & { loginStatus?: string }, vaultKey: CryptoKey, authKeyHex: string) => {
     // Statut CHOISI sur l'écran de connexion (pas le statut renvoyé par le serveur) : devient
     // la préférence de ce compte sur cet appareil
     if (isPresenceStatus(loggedInUser?.loginStatus)) savePreferredStatus(loggedInUser.id, loggedInUser.loginStatus);
@@ -1542,8 +1575,8 @@ const App: React.FC = () => {
           encryptedPrivateKey: vault,
           authKeyHex
         });
-        loggedInUser.public_key = pubJwk;
-        loggedInUser.encrypted_private_key = vault;
+        // Objets (pas de chaînes JSON) : comme avant, la suite accepte les deux formes
+        Object.assign(loggedInUser, { public_key: pubJwk, encrypted_private_key: vault });
       }
 
       // Importation de la clé privée en CryptoKey native NON EXTRACTIBLE (protection anti-XSS)
@@ -1555,7 +1588,7 @@ const App: React.FC = () => {
       const keys = {
         publicKeyJwk: pubJwk,
         privateKey: privateCryptoKey,
-        privateKeyJwk: privateCryptoKey as any,
+        privateKeyJwk: privateCryptoKey,
         signingKey
       };
 
@@ -1693,6 +1726,7 @@ const App: React.FC = () => {
     };
 
     syncAndInit();
+  // eslint-disable-next-line react-hooks/exhaustive-deps -- synchronisation du profil une fois par session (compte connecté, clés prêtes), pas à chaque changement de profil
   }, [user?.id, !!myKeys]);
 
     /**
@@ -1717,6 +1751,7 @@ const App: React.FC = () => {
    */
   useEffect(() => {
     if (contacts && contacts.length > 0) {
+      // eslint-disable-next-line react-hooks/set-state-in-effect -- retrait des onglets de contacts disparus, mise à jour fonctionnelle sans boucle
       setOpenChatIds(prev => {
         const contactIds = contacts.map(c => c.id);
         const sanitized = sanitizeOpenChatIds(prev, contactIds, SYSTEM_BOT_ID);
@@ -1731,6 +1766,7 @@ const App: React.FC = () => {
   useEffect(() => {
     if (activeChatId !== 0 && activeChatId !== SYSTEM_BOT_ID && contacts && contacts.length > 0) {
       if (!contacts.some(c => c.id === activeChatId)) {
+        // eslint-disable-next-line react-hooks/set-state-in-effect -- bascule vers un onglet valide quand le contact actif a disparu
         setActiveChatId(openChatIds.length > 0 ? openChatIds[0] : 0);
       }
     }
@@ -1839,7 +1875,7 @@ const App: React.FC = () => {
     try {
       await CustomEmoticonsDB.init();
 
-      let serverRecords: any[] | null = null;
+      let serverRecords: EmoticonRow[] | null = null;
       // Le cookie HttpOnly suffit : user.token est souvent absent
       const token = user.token;
       const authHeaders = token ? { Authorization: `Bearer ${token}` } : undefined;
@@ -1869,11 +1905,11 @@ const App: React.FC = () => {
       const merged: MyEmoticonRecord[] = [];
       const newMap: Record<string, { assetId: string; url: string; shortcut: string; isAnimated?: number; width?: number; height?: number }> = {};
 
-      const listToProcess = serverRecords !== null ? serverRecords : localRecords;
+      const listToProcess: EmoticonRow[] = serverRecords !== null ? serverRecords : localRecords;
       const keys = myKeysRef.current;
       for (const item of listToProcess) {
         const local = localRecords.find(l => l.id === item.id);
-        let keyBase64 = local?.keyBase64 || (item as any).keyBase64 || '';
+        let keyBase64 = local?.keyBase64 || item.keyBase64 || '';
         const encryptedKey = (item as { encrypted_key?: string | null }).encrypted_key;
         if (!keyBase64 && encryptedKey && keys) {
           // Clé absente de cet appareil (déconnexion, autre appareil) : reprise depuis la copie
@@ -1918,7 +1954,7 @@ const App: React.FC = () => {
                 cachedBlob = decrypted;
               }
             }
-          } catch (e) {
+          } catch {
             // Ignorer silencieusement si non disponible
           }
         }
@@ -1972,6 +2008,7 @@ const App: React.FC = () => {
 
   useEffect(() => {
     if (user?.id) {
+      // eslint-disable-next-line react-hooks/set-state-in-effect -- chargement asynchrone des émoticônes perso à la connexion
       loadMyCustomEmoticons();
     }
   }, [user?.id, loadMyCustomEmoticons]);
@@ -1979,13 +2016,13 @@ const App: React.FC = () => {
   /**
    * DÉCHIFFREMENT D'UN TABLEAU DE MESSAGES
    */
-  const decryptMessageArray = useCallback(async (msgs: any[]) => {
+  const decryptMessageArray = useCallback(async (msgs: Array<Partial<Message> & { sender_name?: string }>) => {
     const results: Message[] = [];
     const seenInHistory = new Set<string>();
     for (const m of msgs) {
       let decryptedText = '';
       let decryptedAudio: string | null = null;
-      let decryptedStyle: any = null;
+      let decryptedStyle: DecryptedPayload['style'] = null;
       let fileData: FileDataPayload | undefined;
 
       // AUTHENTIFICATION + DÉCHIFFREMENT (enveloppe signée v2). Les anciens messages
@@ -2003,11 +2040,11 @@ const App: React.FC = () => {
         seenInHistory.add(opened.mid);
         seenMidsRef.current.add(opened.mid);
       }
-      const payload = DISPLAYABLE_AUTH.has(opened.status) ? (opened.payload as any) : null;
+      const payload = DISPLAYABLE_AUTH.has(opened.status) ? (opened.payload as DecryptedPayload | null) : null;
       if (payload) {
         if (payload.type === 'file' && payload.fileId) {
           decryptedText = tRef.current.notices.fileLabel.replace('{name}', payload.fileName || tRef.current.notices.fileDefaultName);
-          fileData = payload;
+          fileData = payload as FileDataPayload;
         } else {
           decryptedText = payload.text ?? '';
         }
@@ -2049,6 +2086,7 @@ const App: React.FC = () => {
       });
     }
     return results;
+  // eslint-disable-next-line react-hooks/exhaustive-deps -- refs stables ; ajouter registerReceivedCustomEmoticons relancerait les chargements d'historique
   }, [user?.id, user?.nickname, user?.username, myNickname, authenticateIncoming]);
 
   /**
@@ -2088,7 +2126,8 @@ const App: React.FC = () => {
       let cachedBase: Message[] = [];
       // 1. Préchargement du cache local rapide (IndexedDB) — sauf si l'option est désactivée
       if (!incremental && getAppPrefs().messages.keepLocalHistory) try {
-        const cached = await LocalDB.getMessages<Message>(`${user.id}_${chatId}`, keys.privateKeyJwk);
+        // CryptoKey en pratique : LocalDB.getMessages la transmet telle quelle à decryptFromLocal (PrivateKeySource)
+        const cached = await LocalDB.getMessages<Message>(`${user.id}_${chatId}`, keys.privateKeyJwk as JsonWebKey);
         if (cached && cached.length > 0) {
           // Le cache local contient des messages DÉJÀ authentifiés et déchiffrés (chiffrés
           // localement) : on ne les ré-ouvre pas. Seules les entrées vérifiées sont reprises ;
@@ -2245,6 +2284,7 @@ const App: React.FC = () => {
         loadChatHistory(id);
       });
     }
+  // eslint-disable-next-line react-hooks/exhaustive-deps -- relance seulement si la liste des onglets change vraiment (JSON) ou quand les clés deviennent prêtes
   }, [user, !!myKeys, JSON.stringify(openChatIds), loadChatHistory]);
 
   /**
@@ -2283,6 +2323,7 @@ const App: React.FC = () => {
 
   // Au démarrage de la session (clés E2EE prêtes)
   useEffect(() => {
+    // eslint-disable-next-line react-hooks/set-state-in-effect -- chargement asynchrone des conversations en attente au démarrage de la session
     if (user && myKeys) fetchPendingConversations();
   }, [user, myKeys, fetchPendingConversations]);
 
@@ -2299,6 +2340,7 @@ const App: React.FC = () => {
   const resyncOpenChatsRef = useRef(resyncOpenChats);
   // Appel en cours ou en sonnerie, lisible depuis les handlers socket
   const activeCallIdRef = useRef<number | null>(null);
+  // eslint-disable-next-line react-hooks/immutability -- copie de l'état dans une ref, lue par les gestionnaires socket
   useEffect(() => { activeCallIdRef.current = activeCallId; }, [activeCallId]);
 
   // Nouvelle version de l'interface sur le serveur : bandeau, et rechargement automatique quand
@@ -2477,13 +2519,13 @@ const App: React.FC = () => {
 
         // Seuls les champs de contenu du payload sont repris (sanitizeDecryptedPayload) :
         // il ne peut pas écraser id, senderId, timestamp, delivery_status…
-        const payload = DISPLAYABLE_AUTH.has(authStatus) ? (opened.payload as any) : null;
-        let decryptedData: any = { ...data, text: '', audio: null, style: null };
+        const payload = DISPLAYABLE_AUTH.has(authStatus) ? (opened.payload as DecryptedPayload | null) : null;
+        let decryptedData: Message & DecryptedPayload & { isPrivate?: boolean } = { ...data, text: '', audio: null, style: null };
         let fileData: FileDataPayload | undefined;
         if (payload) {
           decryptedData = { ...decryptedData, ...payload };
           if (payload.type === 'file' && payload.fileId) {
-            fileData = payload;
+            fileData = payload as FileDataPayload;
             decryptedData.text = tRef.current.notices.fileLabel.replace('{name}', payload.fileName || tRef.current.notices.fileDefaultName);
           }
           if (payload.customEmoticons) {
@@ -2520,7 +2562,7 @@ const App: React.FC = () => {
           sender: finalSenderName,
           time: formattedTime,
           timestamp: decryptedData.timestamp || new Date().toISOString(),
-          fileData: fileData || (decryptedData.type === 'file' && decryptedData.fileId ? decryptedData : undefined),
+          fileData: fileData || (decryptedData.type === 'file' && decryptedData.fileId ? decryptedData as unknown as FileDataPayload : undefined),
           _auth: authStatus,
           _authCode: opened.code,
           mid: opened.mid
@@ -3026,6 +3068,7 @@ const App: React.FC = () => {
         newSocket.disconnect();
       };
     }
+  // eslint-disable-next-line react-hooks/exhaustive-deps -- socket créé une fois par compte ; les gestionnaires lisent l'état à jour par des refs
   }, [user?.id]);
 
   /**
@@ -3033,8 +3076,10 @@ const App: React.FC = () => {
    */
   useEffect(() => {
     if (user && myKeys && activeChatId !== 0 && (!messages[activeChatId] || messages[activeChatId].length === 0)) {
+      // eslint-disable-next-line react-hooks/set-state-in-effect -- chargement asynchrone de l'historique à l'ouverture d'une conversation
       loadChatHistory(activeChatId);
     }
+  // eslint-disable-next-line react-hooks/exhaustive-deps -- ne pas recharger l'historique à chaque nouveau message ni à chaque objet de clés
   }, [activeChatId, user, !!myKeys, loadChatHistory]);
 
   // Émission de l'accusé de lecture lorsque la conversation est active et des messages sont présents
@@ -3068,6 +3113,7 @@ const App: React.FC = () => {
         isPrivate: isPriv
       });
     }
+  // eslint-disable-next-line react-hooks/exhaustive-deps -- accusé de lecture relancé au nombre de messages de la conversation active, pas à chaque message ailleurs
   }, [activeChatId, messages[activeChatId]?.length, socket, user, effectivePrivateModes, focusTick, clearChatAlerts]);
 
   /**
@@ -3123,7 +3169,7 @@ const App: React.FC = () => {
 
         return pubKey;
       }
-    } catch (e) { 
+    } catch { 
       console.warn("Impossible de récupérer la clé publique pour l'ID:", contactId); 
     }
     return null;
@@ -3315,8 +3361,10 @@ const App: React.FC = () => {
   // Récupérer et vérifier la clé publique du contact actif à l'ouverture de la conversation
   useEffect(() => {
     if (activeChatId && activeChatId !== SYSTEM_BOT_ID) {
+      // eslint-disable-next-line react-hooks/set-state-in-effect -- récupération asynchrone de la clé publique du contact actif
       getPublicKey(activeChatId);
     }
+  // eslint-disable-next-line react-hooks/exhaustive-deps -- une fois par changement de conversation (getPublicKey change à chaque rendu)
   }, [activeChatId]);
 
   /**
@@ -3497,7 +3545,7 @@ const App: React.FC = () => {
       }
 
       // Texte brut : React l'affiche littéralement ; l'échapper ici faisait apparaître « &amp; »
-      const unencryptedPayload: any = { 
+      const unencryptedPayload: { text: string; sender: string; style: FontSettings; type: string; action?: boolean; customEmoticons?: Record<string, CustomEmoticonPayload> } = { 
         text, 
         sender: myNickname, 
         style: { ...fontSettings }, 
@@ -3737,6 +3785,7 @@ const App: React.FC = () => {
       uploadAbortRef.current.delete(uploadId);
       setFileUploads(prev => prev.filter(u => u.id !== uploadId));
     }
+  // eslint-disable-next-line react-hooks/exhaustive-deps -- fonctions recréées à chaque rendu : les ajouter recréerait ce callback à chaque rendu
   }, [socket, myKeys, activeChatId, user, myNickname, effectivePrivateModes]);
 
   const cancelUpload = useCallback((uploadId: string) => {
@@ -3810,8 +3859,10 @@ const App: React.FC = () => {
   useEffect(() => {
     if (pastedImage) {
       if (pastedImage.previewUrl) URL.revokeObjectURL(pastedImage.previewUrl);
+      // eslint-disable-next-line react-hooks/set-state-in-effect -- l'image collée est abandonnée au changement de conversation
       setPastedImage(null);
     }
+  // eslint-disable-next-line react-hooks/exhaustive-deps -- seulement au changement de conversation, pas quand une image est collée
   }, [activeChatId]);
 
   // Gestionnaire de détection de collage (presse-papiers image vs texte)
@@ -4108,7 +4159,7 @@ const App: React.FC = () => {
           // Seulement la copie de CE compte : celles des autres comptes du navigateur sont
           // chiffrées avec leurs propres clés, que cette réinitialisation ne touche pas
           await LocalDB.clearUser(user.id);
-        } catch (err: any) {
+        } catch (err) {
           console.error('[Reset] Échec purge LocalDB:', err);
           purgeErrors.push(t.notices.purgeItemMessages);
         }
@@ -4120,7 +4171,7 @@ const App: React.FC = () => {
             console.error('[Reset] Échec purge E2EEKeyStorage');
             purgeErrors.push(t.notices.purgeItemKeys);
           }
-        } catch (err: any) {
+        } catch (err) {
           console.error('[Reset] Exception purge E2EEKeyStorage:', err);
           purgeErrors.push(t.notices.purgeItemKeys);
         }
@@ -4130,13 +4181,13 @@ const App: React.FC = () => {
             console.error('[Reset] Échec purge VerifiedContactsStorage:', resVC?.error);
             purgeErrors.push(t.notices.purgeItemVerified);
           }
-        } catch (err: any) {
+        } catch (err) {
           console.error('[Reset] Exception purge VerifiedContactsStorage:', err);
           purgeErrors.push(t.notices.purgeItemVerified);
         }
         try {
           await CustomEmoticonsDB.clearAll();
-        } catch (err: any) {
+        } catch (err) {
           console.warn('[Reset] Échec purge CustomEmoticonsDB:', err);
         }
 
@@ -4156,7 +4207,7 @@ const App: React.FC = () => {
       } else {
         setResetE2EError(serverErrorFromResponse(undefined, res.data, t, language, t.notices.resetFailed));
       }
-    } catch (err: any) {
+    } catch (err) {
       console.error("[Reset E2E] Erreur:", err);
       const errorMsg = serverErrorText(err, t, language, t.notices.resetError);
       setResetE2EError(errorMsg);
@@ -4260,6 +4311,7 @@ const App: React.FC = () => {
     setUser(null);
     window.location.reload(); 
   };
+  // eslint-disable-next-line react-hooks/immutability -- ref mise à jour après chaque rendu pour les gestionnaires socket
   useEffect(() => { handleLogoutRef.current = handleLogout; });
 
   // Après une révocation de sessions (token_version incrémenté), seul le cookie renouvelé est
@@ -4550,7 +4602,7 @@ const App: React.FC = () => {
     return parts;
   }, [customEmoticonsMap, receivedEmoticons, appPrefs.messages.emoticonImages]);
 
-  const renderMessageContent = useCallback((text: string, style: any, senderId?: number) => {
+  const renderMessageContent = useCallback((text: string, style: Partial<FontSettings> | null | undefined, senderId?: number) => {
     if (!text) return null;
     // Mise en forme ([c=4], [b]…) rendue segment par segment, ou retirée si l'option est désactivée
     let parts: React.ReactNode;
@@ -4562,7 +4614,7 @@ const App: React.FC = () => {
       parts = emoticonizeMessage(text, 'msg', senderId);
     }
 
-    const s = style || { family: 'Segoe UI', weight: 'normal', style: 'normal', color: '#333', size: '10' };
+    const s: Partial<FontSettings> = style || { family: 'Segoe UI', weight: 'normal', style: 'normal', color: '#333', size: '10' };
     
     return (
       <div 

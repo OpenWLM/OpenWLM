@@ -294,7 +294,7 @@ export const Puissance4Game: React.FC<Puissance4GameProps> = ({
   useEffect(() => {
     if (!socket || isBotOpponent) return;
 
-    const onPuissance4Move = (data: { from: number; row: number; col: number; symbol: string; winner?: any; winningCells?: any }) => {
+    const onPuissance4Move = (data: { from: number; row: number; col: number; symbol: string; winner?: unknown; winningCells?: unknown }) => {
       if (data.from !== opponentId) return;
 
       const { row, col } = data;
@@ -379,7 +379,7 @@ export const Puissance4Game: React.FC<Puissance4GameProps> = ({
       socket.off('connect', requestResync);
       socket.off('game_resync_state', onResync);
     };
-  }, [socket, opponentId, opponentName, opponentSymbol, isBotOpponent, handleRestart, onClose, t]);
+  }, [socket, opponentId, opponentName, mySymbol, opponentSymbol, isBotOpponent, handleRestart, onClose, t]);
 
   // Synchronisation du dock résumé
   useEffect(() => {

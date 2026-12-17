@@ -4,7 +4,7 @@ import axios from 'axios';
 import SoundManager from '../utils/SoundManager';
 import LocalDB from '../utils/LocalDB';
 import { removeConversationBackground } from '../utils/ConversationBackgrounds';
-import { SYSTEM_BOT_ID, type Contact, type Message, type User } from '../types';
+import { SYSTEM_BOT_ID, type Contact, type Message, type PendingInvite, type User } from '../types';
 import { useI18n } from '../i18n';
 import { serverErrorText } from '../utils/serverError';
 import { notify, askConfirm } from '../utils/dialogs';
@@ -31,7 +31,7 @@ interface ContextMenuState {
 export interface UseContactsOptions {
   user: User | null;
   /** Cache des clés publiques, alimenté depuis les contacts renvoyés par le serveur. */
-  setPublicKeysCache: Dispatch<SetStateAction<Record<number, any>>>;
+  setPublicKeysCache: Dispatch<SetStateAction<Record<number, JsonWebKey>>>;
   /** Messages par conversation (l'effacement d'historique purge l'entrée du contact). */
   setMessages: Dispatch<SetStateAction<Record<number, Message[]>>>;
   activeChatId: number;
@@ -49,8 +49,8 @@ export interface ContactsApi {
   contacts: Contact[];
   setContacts: Dispatch<SetStateAction<Contact[]>>;
   contactsRef: { current: Contact[] };
-  pendingInvites: any[];
-  setPendingInvites: Dispatch<SetStateAction<any[]>>;
+  pendingInvites: PendingInvite[];
+  setPendingInvites: Dispatch<SetStateAction<PendingInvite[]>>;
   searchQuery: string;
   setSearchQuery: Dispatch<SetStateAction<string>>;
   contextMenu: ContextMenuState | null;
@@ -90,7 +90,7 @@ export function useContacts(options: UseContactsOptions): ContactsApi {
   const contactsRef = useRef<Contact[]>([]);
   useEffect(() => { contactsRef.current = contacts; }, [contacts]);
   const isInitialContactsLoadRef = useRef(true);
-  const [pendingInvites, setPendingInvites] = useState<any[]>([]);
+  const [pendingInvites, setPendingInvites] = useState<PendingInvite[]>([]);
   const [searchQuery, setSearchQuery] = useState('');
   const [contextMenu, setContextMenu] = useState<ContextMenuState | null>(null);
   const [clearConfirmContactId, setClearConfirmContactId] = useState<number | null>(null);
@@ -110,7 +110,7 @@ export function useContacts(options: UseContactsOptions): ContactsApi {
       if (Array.isArray(resContacts.data)) {
         if (!isInitialContactsLoadRef.current) {
           // Détection d'un contact qui vient de se connecter lors d'une synchronisation périodique
-          resContacts.data.forEach((newC: any) => {
+          resContacts.data.forEach((newC: Contact) => {
             const oldC = contactsRef.current.find(c => c.id === newC.id);
             if (oldC && oldC.status === 'offline' && newC.status && newC.status !== 'offline') {
               console.log(`[Audio] Contact ${newC.nickname || newC.username} devenu en ligne via refreshData -> online.mp3`);
@@ -123,12 +123,12 @@ export function useContacts(options: UseContactsOptions): ContactsApi {
 
         setContacts(resContacts.data);
         // Synchroniser le cache des clés publiques pour éviter les messages illisibles
-        const newKeys: Record<number, any> = {};
-        resContacts.data.forEach((c: any) => {
+        const newKeys: Record<number, JsonWebKey> = {};
+        resContacts.data.forEach((c: Contact & { public_key?: string | JsonWebKey | null }) => {
           if (c.public_key) {
             try {
               newKeys[c.id] = typeof c.public_key === 'string' ? JSON.parse(c.public_key) : c.public_key;
-            } catch (e) {}
+            } catch {}
           }
         });
         setPublicKeysCache(prev => ({ ...prev, ...newKeys }));
@@ -142,6 +142,7 @@ export function useContacts(options: UseContactsOptions): ContactsApi {
   // Rafraîchissement des contacts & invitations (immédiat puis toutes les 15 s)
   useEffect(() => {
     if (user) {
+      // eslint-disable-next-line react-hooks/set-state-in-effect -- chargement initial depuis le serveur (setState après la requête)
       refreshData();
       const interval = setInterval(refreshData, 15000); // Rafraîchissement toutes les 15s
       return () => clearInterval(interval);
@@ -175,7 +176,7 @@ export function useContacts(options: UseContactsOptions): ContactsApi {
     } catch (err) {
       console.error("Erreur lors de la suppression du contact:", err);
     }
-  }, [user, refreshData, activeChatId, setActiveChatId, setOpenChatIds, setConversationBackgrounds]);
+  }, [user, refreshData, activeChatId, setActiveChatId, setOpenChatIds, setConversationBackgrounds, t.notices.deleteContactConfirm, t.common.delete]);
 
   const handleClearHistory = useCallback((contactId: number) => {
     if (!user) return;
@@ -226,7 +227,7 @@ export function useContacts(options: UseContactsOptions): ContactsApi {
       notify(t.notices.inviteSent, { icon: '✅' });
       setShowAddContactModal(false);
       setContactEmail('');
-    } catch (err: any) {
+    } catch (err) {
       notify(serverErrorText(err, t, language, t.notices.inviteFailed), { icon: '⚠️' });
     }
   };

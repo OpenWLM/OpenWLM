@@ -14,7 +14,7 @@
     "dev": "concurrently \"vite\" \"node --watch server/index.js\"",
     "server": "node --watch server/index.js",
     "build": "tsc -b && vite build",
-    "lint": "eslint .",
+    "lint": "eslint . --max-warnings 0",
     "preview": "vite preview",
     "electron": "electron .",
     "dist": "electron-builder --publish never",

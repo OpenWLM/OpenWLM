@@ -139,6 +139,7 @@ export function useGames(options: UseGamesOptions): GamesApi {
     if (!activeChatId || activeGame) return;
     const g = resumableGames.find(x => x.opponentId === activeChatId);
     if (g) {
+      // eslint-disable-next-line react-hooks/set-state-in-effect -- reprise de partie déclenchée par le changement de conversation
       setActiveGame({
         opponentId: g.opponentId,
         opponentName: g.opponentName,

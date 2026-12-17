@@ -3,7 +3,13 @@
  * et la capture de l'événement d'installation native (beforeinstallprompt)
  */
 
-let deferredInstallPrompt: any = null;
+/** Événement `beforeinstallprompt` (Chromium, non standard : absent des types DOM). */
+interface BeforeInstallPromptEvent extends Event {
+  prompt: () => Promise<void>;
+  userChoice: Promise<{ outcome: 'accepted' | 'dismissed'; platform: string }>;
+}
+
+let deferredInstallPrompt: BeforeInstallPromptEvent | null = null;
 const installListeners: Array<(canInstall: boolean) => void> = [];
 
 export function initPWA() {
@@ -37,7 +43,7 @@ export function initPWA() {
   // Capturer l'événement d'installation PWA
   window.addEventListener('beforeinstallprompt', (e) => {
     e.preventDefault();
-    deferredInstallPrompt = e;
+    deferredInstallPrompt = e as BeforeInstallPromptEvent;
     installListeners.forEach(listener => listener(true));
   });
 

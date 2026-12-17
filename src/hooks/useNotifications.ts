@@ -113,6 +113,7 @@ export function useNotifications(options: UseNotificationsOptions): Notification
   useEffect(() => {
     if (showOptionsModal) {
       const current = getSystemNotificationPermission();
+      // eslint-disable-next-line react-hooks/set-state-in-effect -- relecture de la permission système à l'ouverture des options
       setSystemPermission(current);
       if (current === 'granted') {
         setPrepromptDismissed(true);

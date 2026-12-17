@@ -1,7 +1,7 @@
 import React from 'react';
 import { useI18n } from '../i18n';
 import { formatNickname } from '../utils/NicknameFormatter';
-import { SYSTEM_BOT_ID, type Contact } from '../types';
+import { SYSTEM_BOT_ID, type Contact, type PendingInvite } from '../types';
 import { useAppPrefs } from '../utils/appPrefs';
 
 /**
@@ -9,12 +9,6 @@ import { useAppPrefs } from '../utils/appPrefs';
  * et assistant OpenWLM. Présentation pure : les listes filtrées et les callbacks
  * (ouverture de conversation, menu contextuel, invitations) viennent de `App`.
  */
-
-interface PendingInvite {
-  id: number;
-  nickname?: string;
-  username?: string;
-}
 
 interface ContactRosterProps {
   /** Messages non lus par contact (mise en avant dans la liste). */

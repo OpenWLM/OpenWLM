@@ -5,7 +5,8 @@ import { formatNickname } from '../utils/NicknameFormatter';
 import { resolveMessageSide } from '../utils/MessageIdentity';
 import FileTransferCard, { isImageFile } from './FileTransferCard';
 import VoiceClipPlayer from './VoiceClipPlayer';
-import { SYSTEM_BOT_ID, SYSTEM_BOT_CONTACT, type Contact, type Message } from '../types';
+import { SYSTEM_BOT_ID, SYSTEM_BOT_CONTACT, type Contact, type Message, type MessageStyle } from '../types';
+import type { PrivateKeySource } from '../utils/Security';
 import { useAppPrefs } from '../utils/appPrefs';
 
 /**
@@ -22,12 +23,12 @@ interface ChatMessageLogProps {
   contacts: Contact[];
   myId: number | undefined;
   selfDisplayName: string;
-  myPrivateKeyJwk: any;
+  myPrivateKeyJwk: PrivateKeySource | null | undefined;
   chatEndRef: React.RefObject<HTMLDivElement | null>;
   onResend: (chatId: number, clientMsgId: string) => void;
   onAssistantAction: (action: 'emo' | 'wizz' | 'sons' | 'morpion' | 'puissance4' | 'help') => void;
   /** `senderId` : les émoticônes personnalisées reçues ne s'appliquent qu'aux messages de leur expéditeur. */
-  renderMessageContent: (text: string, style?: any, senderId?: number) => React.ReactNode;
+  renderMessageContent: (text: string, style?: MessageStyle | null, senderId?: number) => React.ReactNode;
   /** Rejoue un clin d'œil reçu (quand la lecture automatique est désactivée). */
   onPlayWink?: (winkId: string) => void;
   /** Le serveur a des messages plus anciens que ceux affichés. */

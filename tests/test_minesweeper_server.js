@@ -1,7 +1,6 @@
 import { test, before, after } from 'node:test';
 import assert from 'node:assert/strict';
 import { spawn } from 'node:child_process';
-import http from 'http';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
@@ -49,20 +48,6 @@ const waitForPort = async (p, timeoutMs = 15000) => {
   }
   throw new Error(`Serveur non démarré sur le port ${p}`);
 };
-const reqJson = (apiPath, method, token, body) => new Promise((resolve) => {
-  const postData = body !== undefined ? JSON.stringify(body) : '';
-  const headers = {};
-  if (body !== undefined) { headers['Content-Type'] = 'application/json'; headers['Content-Length'] = Buffer.byteLength(postData); }
-  if (token) headers['Authorization'] = `Bearer ${token}`;
-  const req = http.request({ hostname: '127.0.0.1', port, path: apiPath, method, headers }, (res) => {
-    let raw = '';
-    res.on('data', (c) => { raw += c; });
-    res.on('end', () => { let d; try { d = JSON.parse(raw); } catch { d = raw; } resolve({ status: res.statusCode, data: d }); });
-  });
-  req.on('error', () => resolve({ status: 0 }));
-  if (postData) req.write(postData);
-  req.end();
-});
 const tok = (id) => jwt.sign({ id, tv: 0 }, JWT_SECRET, { expiresIn: '1h' });
 const connect = (id) => new Promise((resolve, reject) => {
   const s = ClientIO(`http://127.0.0.1:${port}`, { auth: { token: tok(id) }, transports: ['websocket'], forceNew: true, reconnection: false });

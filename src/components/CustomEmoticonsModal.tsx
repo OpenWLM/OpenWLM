@@ -52,7 +52,7 @@ export const CustomEmoticonsModal: React.FC<CustomEmoticonsModalProps> = ({
 
       if (res.data.success && Array.isArray(res.data.emoticons)) {
         const serverEmos = res.data.emoticons;
-        const serverIds = new Set<string>(serverEmos.map((s: any) => s.id));
+        const serverIds = new Set<string>(serverEmos.map((s: { id: string }) => s.id));
 
         // 2. Clés locales (celles d'avant le rattachement au compte : attribuées si elles sont à nous)
         await CustomEmoticonsDB.adoptLegacy(serverIds);
@@ -100,23 +100,6 @@ export const CustomEmoticonsModal: React.FC<CustomEmoticonsModalProps> = ({
     }
   };
 
-  useEffect(() => {
-    if (isOpen) {
-      loadEmoticons();
-      setErrorMessage(null);
-      setSuccessMessage(null);
-      setResizeInfo(null);
-      resetForm();
-    }
-  }, [isOpen, userToken]);
-
-  // Nettoyage de la preview locale lors du changement de fichier ou démontage
-  useEffect(() => {
-    return () => {
-      if (previewUrl) URL.revokeObjectURL(previewUrl);
-    };
-  }, [previewUrl]);
-
   const resetForm = () => {
     if (previewUrl) URL.revokeObjectURL(previewUrl);
     setSelectedFile(null);
@@ -127,6 +110,26 @@ export const CustomEmoticonsModal: React.FC<CustomEmoticonsModalProps> = ({
     setResizeInfo(null);
     if (fileInputRef.current) fileInputRef.current.value = '';
   };
+
+  // Remise à zéro et rechargement à l'ouverture (ou changement de compte) seulement
+  useEffect(() => {
+    if (isOpen) {
+      // eslint-disable-next-line react-hooks/set-state-in-effect -- réinitialisation voulue à l'ouverture de la fenêtre
+      loadEmoticons();
+      setErrorMessage(null);
+      setSuccessMessage(null);
+      setResizeInfo(null);
+      resetForm();
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- loadEmoticons/resetForm sont recréées à chaque rendu : ne relancer qu'à l'ouverture
+  }, [isOpen, userToken]);
+
+  // Nettoyage de la preview locale lors du changement de fichier ou démontage
+  useEffect(() => {
+    return () => {
+      if (previewUrl) URL.revokeObjectURL(previewUrl);
+    };
+  }, [previewUrl]);
 
   // Sélection et validation / redimensionnement du fichier
   const handleFileChange = async (e: React.ChangeEvent<HTMLInputElement>) => {

@@ -38,7 +38,7 @@ export const getJwtSecret = () => {
   try {
     fs.writeFileSync(secretPath, generatedSecret, { mode: 0o600 });
     console.log("[Security] Nouveau secret JWT fort (256 bits) généré et stocké dans .jwt_secret.");
-  } catch (err) {
+  } catch {
     console.warn("[Security] Impossible d'écrire .jwt_secret sur le disque, secret conservé en mémoire pour ce processus.");
   }
   return generatedSecret;

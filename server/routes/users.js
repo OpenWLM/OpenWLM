@@ -104,7 +104,7 @@ export const createUsersRouter = ({ io, broadcastStatusToContacts, isProd }) => 
       const stmt = db.prepare('INSERT INTO invitations (sender_id, receiver_id) VALUES (?, ?)');
       stmt.run(senderId, receiver.id);
       res.json({ success: true });
-    } catch (err) {
+    } catch {
       res.status(500).json({ error: 'Erreur lors de l\'envoi de l\'invitation.' });
     }
   });
@@ -147,7 +147,7 @@ export const createUsersRouter = ({ io, broadcastStatusToContacts, isProd }) => 
         io.to(getUserRoom(invite.receiver_id)).emit('contact_accepted');
 
         res.json({ success: true });
-      } catch (err) {
+      } catch {
         res.status(500).json({ error: "Erreur lors de l'acceptation." });
       }
     } else {
@@ -170,7 +170,7 @@ export const createUsersRouter = ({ io, broadcastStatusToContacts, isProd }) => 
 
       db.prepare('UPDATE invitations SET status = ? WHERE id = ?').run('declined', invitationId);
       res.json({ success: true });
-    } catch (err) {
+    } catch {
       res.status(500).json({ error: "Erreur lors du refus de l'invitation." });
     }
   });
@@ -235,7 +235,7 @@ export const createUsersRouter = ({ io, broadcastStatusToContacts, isProd }) => 
       });
 
       res.json({ success: true });
-    } catch (err) {
+    } catch {
       res.status(500).json({ error: "Erreur lors de l'opération de blocage." });
     }
   });
@@ -250,7 +250,7 @@ export const createUsersRouter = ({ io, broadcastStatusToContacts, isProd }) => 
     try {
       db.prepare('DELETE FROM contacts WHERE user_id = ? AND contact_id = ?').run(userId, contactId);
       res.json({ success: true });
-    } catch (err) {
+    } catch {
       res.status(500).json({ error: "Erreur lors de la suppression." });
     }
   });
@@ -333,7 +333,7 @@ export const createUsersRouter = ({ io, broadcastStatusToContacts, isProd }) => 
     if (user && user.public_key) {
       try {
         res.json({ publicKey: JSON.parse(user.public_key) });
-      } catch (e) {
+      } catch {
         res.status(500).json({ error: "Données de clé corrompues." });
       }
     } else {
@@ -377,7 +377,7 @@ export const createUsersRouter = ({ io, broadcastStatusToContacts, isProd }) => 
       db.prepare('UPDATE users SET public_key = ?, encrypted_private_key = ? WHERE id = ?')
         .run(JSON.stringify(publicKey), JSON.stringify(encryptedPrivateKey), userId);
       res.json({ success: true });
-    } catch (err) {
+    } catch {
       res.status(500).json({ error: "Erreur lors de la sauvegarde des clés." });
     }
   });
@@ -467,7 +467,7 @@ export const createUsersRouter = ({ io, broadcastStatusToContacts, isProd }) => 
 
       broadcastStatusToContacts(userId, toPublicUserDTO(updatedUser));
       res.json({ success: true });
-    } catch (err) {
+    } catch {
       res.status(500).json({ error: "Erreur lors de la mise à jour." });
     }
   });

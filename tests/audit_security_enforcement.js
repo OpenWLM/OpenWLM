@@ -247,7 +247,7 @@ async function auditEnforcement() {
   // --- 10. PROFILS : TRAVERSAL PATH ET STATUT INTERDIT ---
   console.log('[10] Test : Path traversal dans avatar/scène et injection de statut interdit...');
   const traversalAvatar = await makeHttp('/api/user/update', 'POST', tokenCharlie, { avatar: '/assets/../../../../etc/passwd' });
-  const fakeStatus = await makeHttp('/api/user/update', 'POST', tokenCharlie, { status: 'ADMIN_HACK' });
+  await makeHttp('/api/user/update', 'POST', tokenCharlie, { status: 'ADMIN_HACK' });
   const charlieDb = db.prepare('SELECT avatar, status FROM users WHERE id = 9203').get();
   const t10Ok = traversalAvatar.status === 400 && charlieDb.status !== 'ADMIN_HACK';
   results.push({ name: 'Profils - Rejet Path Traversal & Statut invalide', ok: t10Ok, detail: `Avatar HTTP ${traversalAvatar.status}, Statut BDD: "${charlieDb.status}"` });

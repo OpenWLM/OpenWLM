@@ -50,6 +50,25 @@ export interface Contact {
   isBot?: boolean;
 }
 
+/** Mise en forme d'un message (police choisie par l'expéditeur, cf. FontSettings). */
+export interface MessageStyle {
+  family?: string;
+  weight?: string;
+  style?: string;
+  color?: string;
+  size?: string;
+  strikeout?: boolean;
+  underline?: boolean;
+}
+
+/** Invitation reçue, en attente de réponse (GET /api/invitations/:id). */
+export interface PendingInvite {
+  id: number;
+  username?: string;
+  nickname?: string;
+  avatar?: string;
+}
+
 export interface Message {
   id?: number | string;
   sender_id?: number;
@@ -60,7 +79,7 @@ export interface Message {
   text: string;
   time?: string;
   timestamp?: string | number;
-  style?: any;
+  style?: MessageStyle | null;
   audio?: string | null;
   type?: string;
   isWink?: boolean;

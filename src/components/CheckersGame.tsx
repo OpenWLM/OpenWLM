@@ -34,7 +34,7 @@ interface CheckersGameProps {
   onGameStateChange?: (state: { isMyTurn: boolean; myScore: number; opponentScore: number; winner: 'me' | 'opponent' | 'draw' | null }) => void;
 }
 
-export const createInitialCheckersBoard = (): Piece[][] => {
+const createInitialCheckersBoard = (): Piece[][] => {
   const b: Piece[][] = Array(8).fill(null).map(() => Array(8).fill(null));
   // Noirs (b) en haut : rangées 0, 1, 2 sur cases sombres ((r + c) % 2 === 1)
   for (let r = 0; r < 3; r++) {

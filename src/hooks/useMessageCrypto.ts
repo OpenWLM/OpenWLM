@@ -6,6 +6,7 @@ import {
   type OpenedMessage,
   type SignedEnvelope
 } from '../utils/MessageEnvelope';
+import type { PrivateKeySource } from '../utils/Security';
 
 /**
  * CRYPTOGRAPHIE DES MESSAGES (chiffrement, signature, authentification à la réception)
@@ -22,8 +23,9 @@ import {
  */
 
 export interface MyCryptoKeys {
-  publicKeyJwk: any;
-  privateKeyJwk: any;
+  publicKeyJwk: JsonWebKey;
+  /** JWK, ou CryptoKey non exportable (clé déverrouillée depuis le coffre). */
+  privateKeyJwk: PrivateKeySource;
   privateKey?: CryptoKey;
   signingKey?: CryptoKey | null;
 }

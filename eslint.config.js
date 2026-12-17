@@ -21,7 +21,7 @@ export default defineConfig([
     rules: {
       '@typescript-eslint/no-explicit-any': 'warn',
       '@typescript-eslint/no-unused-vars': ['warn', { argsIgnorePattern: '^_', varsIgnorePattern: '^_' }],
-      'no-empty': 'warn',
+      'no-empty': ['warn', { allowEmptyCatch: true }],
       // HMR/Fast-Refresh uniquement : nos modules partagent composants + helpers/constantes
       // volontairement (i18n, App, NicknameFormatter…) → warn, pas bloquant.
       'react-refresh/only-export-components': ['warn', { allowConstantExport: true }],
@@ -32,6 +32,13 @@ export default defineConfig([
       'react-hooks/preserve-manual-memoization': 'warn',
       'react-hooks/set-state-in-effect': 'warn',
     },
+  },
+  {
+    // Ces modules mélangent volontairement composants et helpers/constantes (i18n, formatage
+    // des pseudos, détection d'image partagée avec ChatMessageLog) ; seul le Fast Refresh en
+    // développement est concerné (rechargement complet du module).
+    files: ['src/i18n/index.tsx', 'src/utils/NicknameFormatter.tsx', 'src/components/FileTransferCard.tsx'],
+    rules: { 'react-refresh/only-export-components': 'off' },
   },
   {
     files: ['server/**/*.js', 'tests/**/*.js'],

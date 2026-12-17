@@ -30,9 +30,14 @@ export const STORAGE_KEYS = {
  * id, username, nickname, avatar, scene, status, rememberMe.
  * AUCUN token, AUCUNE clé, AUCUN coffre, AUCUN payload crypto.
  */
-export const sanitizeUserForStorage = (u: any): Record<string, any> => {
+type StoredUserFields = {
+  id?: unknown; username?: unknown; nickname?: unknown; avatar?: unknown;
+  scene?: unknown; status?: unknown; rememberMe?: unknown;
+};
+
+export const sanitizeUserForStorage = (u: StoredUserFields | null | undefined): Record<string, string | number | boolean> => {
   if (!u) return {};
-  const sanitized: Record<string, any> = {
+  const sanitized: Record<string, string | number | boolean> = {
     id: Number(u.id),
     username: String(u.username || '')
   };

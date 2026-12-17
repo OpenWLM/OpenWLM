@@ -288,7 +288,7 @@ export const MorpionGame: React.FC<MorpionGameProps> = ({
       socket.off('connect', requestResync);
       socket.off('game_resync_state', onResync);
     };
-  }, [socket, opponentId, opponentName, opponentSymbol, handleRestart, onClose, t]);
+  }, [socket, opponentId, opponentName, mySymbol, opponentSymbol, handleRestart, onClose, t]);
 
   // Synchronisation de l'état du jeu avec le parent pour affichage en mode réduit
   useEffect(() => {

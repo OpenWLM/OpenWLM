@@ -3,13 +3,10 @@ import fs from 'fs';
 import path from 'path';
 import crypto from 'crypto';
 import multer from 'multer';
-import { fileURLToPath } from 'url';
 import { db } from '../db.js';
 import { authenticateToken, canInteract, uploadRateLimiter } from '../middleware/auth.js';
 import { UPLOADS_DIR } from './files.js';
 
-const __filename = fileURLToPath(import.meta.url);
-const __dirname = path.dirname(__filename);
 export const EMOTICONS_UPLOADS_DIR = path.join(UPLOADS_DIR, 'emoticons');
 
 if (!fs.existsSync(EMOTICONS_UPLOADS_DIR)) {
@@ -105,7 +102,7 @@ export const createEmoticonsRouter = () => {
 
       const cleanupFile = () => {
         if (req.file?.path && fs.existsSync(req.file.path)) {
-          try { fs.unlinkSync(req.file.path); } catch (e) {}
+          try { fs.unlinkSync(req.file.path); } catch {}
         }
       };
 

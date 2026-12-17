@@ -268,7 +268,7 @@ class VerifiedContactsStorage {
           resolve({ success: true });
         }
       });
-    } catch (err: unknown) {
+    } catch {
       this.saveFallback(record);
       return { success: true };
     }
@@ -425,7 +425,7 @@ class VerifiedContactsStorage {
       }
 
       // 3. Décodage sécurisé des données
-      let parsed: Record<string, any> = {};
+      let parsed: Record<string, Record<string, unknown> | null> = {};
       try {
         parsed = JSON.parse(rawData);
       } catch (err) {

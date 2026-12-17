@@ -46,7 +46,7 @@ export const initVapid = () => {
         if (pubMatch && !publicKey) publicKey = pubMatch[1].trim();
         if (privMatch && !privateKey) privateKey = privMatch[1].trim();
         if (subMatch && !subject) subject = subMatch[1].trim();
-      } catch (e) {}
+      } catch {}
     }
   }
 

@@ -170,7 +170,7 @@ export const registerMessageHandlers = (io, socket) => {
           }
           envelopeMid = parsed.mid;
         }
-      } catch (_) { /* texte non-JSON : pas de mid */ }
+      } catch { /* texte non-JSON : pas de mid */ }
     }
 
     // MODE PRIVÉ : rien n'est conservé côté serveur. Si le destinataire n'a aucune session
@@ -296,7 +296,7 @@ export const registerMessageHandlers = (io, socket) => {
         if (parsed.keyReceiver || parsed.keySender) {
           pushBody = '🔐 Message chiffré (E2EE)'; pushKey = 'encrypted';
         }
-      } catch (_) {}
+      } catch {}
     }
 
     if (isAllowed(messagePushLimits, `${senderId}:${receiverId}`, 6, 60000)) dispatchPushNotification(receiverId, {
@@ -385,7 +385,7 @@ export const registerMessageHandlers = (io, socket) => {
         WHERE sender_id = ? AND receiver_id = ?
       `).get(cId, readerId);
       maxValidId = maxRow ? Number(maxRow.max_id) : 0;
-    } catch (e) {}
+    } catch {}
 
     // PRIVÉ : conserver l'id temporaire brut (aucun id SQL à clamper) ; NORMAL : clamper sur les ids SQL réels
     let emittedLastId = rawLastId;
@@ -401,7 +401,7 @@ export const registerMessageHandlers = (io, socket) => {
       try {
         const cursorRow = db.prepare('SELECT last_read_message_id FROM conversation_read_cursors WHERE user_id = ? AND contact_id = ?').get(readerId, cId);
         currentReadId = cursorRow ? Number(cursorRow.last_read_message_id) || 0 : 0;
-      } catch (e) {}
+      } catch {}
       if (clampedLastId <= currentReadId) return;
 
       emittedLastId = clampedLastId;

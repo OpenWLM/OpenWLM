@@ -40,7 +40,6 @@ let aliceId;
 let bobId;
 let charlieId;
 let tokenAlice;
-let tokenBob;
 let tokenCharlie;
 const sockets = [];
 
@@ -118,7 +117,6 @@ before(async () => {
   charlieId = Number(insertUser.run('charlie_st', 'Charlie').lastInsertRowid);
 
   tokenAlice = jwt.sign({ id: aliceId, tv: 0 }, JWT_SECRET, { expiresIn: '1h' });
-  tokenBob = jwt.sign({ id: bobId, tv: 0 }, JWT_SECRET, { expiresIn: '1h' });
   tokenCharlie = jwt.sign({ id: charlieId, tv: 0 }, JWT_SECRET, { expiresIn: '1h' });
 
   // Relations : Alice <-> Bob uniquement. Charlie est un tiers non-ami.

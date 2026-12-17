@@ -5,7 +5,8 @@ import { useI18n } from '../i18n';
 /**
  * Lecteur de Clins d'œil (Winks).
  * Joue l'animation pré-rendue depuis les .swf ORIGINAUX de WLM 2009 (WebP animé) + le SON
- * ORIGINAL (extrait du SWF via Ruffle, capturé en WebM) — synchronisés.
+ * ORIGINAL (extrait du SWF via Ruffle, capturé en WebM) — synchronisés. L'outil de pré-rendu
+ * (scripts/prerender_winks.mjs, Ruffle) a été retiré : il reste dans l'historique git (2.1.0).
  */
 interface WinkPlayerProps {
   winkId: string;

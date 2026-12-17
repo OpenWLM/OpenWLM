@@ -106,7 +106,7 @@ scripts/deploy.sh <commit précédent>    # retour arrière
 
 - Le contenu déployé est celui du **commit** (`git archive`), pas l'état du dossier de travail.
 - Jamais touchés : `.env*` (sauf `.env.example`), `.jwt_secret`, `.vapid_keys.json`,
-  `messenger.db*`, `uploads/`, `node_modules/`, `dist/`, `.ruffle/`, `public/ruffle/`.
+  `messenger.db*`, `uploads/`, `node_modules/`, `dist/`.
 - Copie les fichiers suivis par git qui diffèrent et supprime ceux que git a supprimés depuis
   la version déployée, notée dans `~/OpenWLM/.deployed-version` (commit, date, sauvegarde).
   Premier déploiement sans ce fichier : `--from <commit actuellement en prod>`.

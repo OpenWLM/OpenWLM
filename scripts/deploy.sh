@@ -11,7 +11,7 @@
 # (git archive), pas l'état du dossier de travail.
 #
 # Ne touche JAMAIS : .env*, .jwt_secret, .vapid_keys.json, messenger.db*, uploads/,
-# node_modules/, dist/, .ruffle/, public/ruffle/ (secrets, données, fichiers générés).
+# node_modules/, dist/ (secrets, données, fichiers générés).
 # Copie les fichiers suivis par git qui diffèrent, supprime ceux que git a supprimés depuis la
 # version déployée (lue dans .deployed-version), puis npm ci / npm run build / redémarrage
 # seulement si nécessaire. Avant d'écrire : sauvegarde des fichiers remplacés ou supprimés et
@@ -60,7 +60,7 @@ is_protected() {
   case "$1" in
     .env.example) return 1 ;;
     .env|.env.*|.jwt_secret|.vapid_keys.json|messenger.db*|.deployed-version) return 0 ;;
-    uploads|uploads/*|node_modules|node_modules/*|dist|dist/*|.ruffle|.ruffle/*|public/ruffle|public/ruffle/*) return 0 ;;
+    uploads|uploads/*|node_modules|node_modules/*|dist|dist/*) return 0 ;;
   esac
   return 1
 }

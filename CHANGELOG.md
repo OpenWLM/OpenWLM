@@ -9,6 +9,20 @@ This project adheres to [Semantic Versioning](https://semver.org/).
 
 ---
 
+## [2.1.1] - 2026-12-17
+
+### Server update
+- **Dependencies**: only `package-lock.json` changes on the server side (no route added, WAF rules unchanged): deploy (`npm ci`, `npm run build`) and restart the service. No new APK: the Android app loads the interface from the server.
+
+### Security
+- **WebSocket**: `ws` 8.23.3 (GHSA-37g9-w4hg-h9qr, memory exhaustion through automatic pong replies) and `websocket-driver` 0.8.3 (GHSA-pgmr-8h6h-x8vv, memory exhaustion after the Close frame). Non-major updates: axios 1.22, firebase-admin 14.7, Electron 45.8.1, Vite 8.4.4, Capacitor 8.7.1, Playwright 1.66. Production dependencies: 0 known vulnerabilities.
+
+### Cleanup
+- **Ruffle removed**: the app no longer plays Flash (winks are pre-rendered as WebP/WebM). The pre-rendering tool (`npm run winks:prerender`, `npm run ruffle:sync`, `@ruffle-rs/ruffle` dependency) is removed; it remains in the git history (v2.1.0). In production, the `.ruffle/` folder (28 MB) can be deleted.
+- **Warning-free lint**: `npm run lint` now fails on any warning (`--max-warnings 0`, checked by CI); the 158 existing warnings are fixed (`any` types, unused variables, justified React hook dependencies).
+
+---
+
 ## [2.1.0] - 2026-12-04
 
 ### Server update

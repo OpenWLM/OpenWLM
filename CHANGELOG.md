@@ -9,6 +9,19 @@ This project adheres to [Semantic Versioning](https://semver.org/).
 
 ---
 
+## [2.1.2] - 2026-12-18
+
+### Server update
+- Interface only (`src/`): deploy (`npm run build`); no service restart needed, no new APK.
+
+### Fixed
+- **Device lock right after key creation**: on an account's very first sign-in (key pair generation), the profile kept the public key as an object; turning device lock on or off afterwards (Options → Security) could fail with a parsing error when the session key was not in memory. The profile now keeps the key and the vault as JSON strings, as the server returns them, reading accepts both forms, and a missing public key gives a clean failure instead of saving incomplete keys.
+
+### Internal
+- `LocalDB.getMessages` is typed with the key actually passed (`CryptoKey` or JWK) instead of a forced JWK.
+
+---
+
 ## [2.1.1] - 2026-12-17
 
 ### Server update

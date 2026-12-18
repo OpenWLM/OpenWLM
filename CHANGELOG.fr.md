@@ -9,6 +9,19 @@ Ce projet respecte les principes de [Semantic Versioning](https://semver.org/lan
 
 ---
 
+## [2.1.2] - 2026-12-18
+
+### Mise à jour du serveur
+- Interface seulement (`src/`) : déployer (`npm run build`) ; pas de redémarrage du service nécessaire, pas de nouvel APK.
+
+### Corrigé
+- **Verrouillage par l'appareil juste après la création des clés** : à la toute première connexion d'un compte (génération de la paire de clés), le profil gardait la clé publique sous forme d'objet ; activer ou désactiver ensuite le verrouillage par l'appareil (Options → Sécurité) pouvait échouer sur une erreur de lecture quand la clé de session n'était pas en mémoire. Le profil garde désormais la clé et le coffre en chaînes JSON, comme le serveur les renvoie, la lecture accepte les deux formes, et une clé publique introuvable donne un échec propre au lieu d'enregistrer des clés incomplètes.
+
+### Interne
+- `LocalDB.getMessages` est typé avec la clé réellement transmise (`CryptoKey` ou JWK) au lieu d'une JWK forcée.
+
+---
+
 ## [2.1.1] - 2026-12-17
 
 ### Mise à jour du serveur

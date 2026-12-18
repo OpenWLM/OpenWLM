@@ -235,8 +235,8 @@ git tag pre-feature-$(date +%Y%m%d)
 
 ## Version & References
 
-- **Current Version**: `v2.1.1` (Android app: versionCode 14)
-- **Git Reference Tag**: `v2.1.1`
+- **Current Version**: `v2.1.2` (Android app: versionCode 14)
+- **Git Reference Tag**: `v2.1.2`
 - **Changelog**: See [CHANGELOG.md](CHANGELOG.md) (or [French version](CHANGELOG.fr.md)).
 
 ---

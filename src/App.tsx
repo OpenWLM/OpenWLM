@@ -6,7 +6,7 @@ import './WLM.css';
 import { sceneBackground, conversationBackground } from './utils/assetPaths';
 import SoundManager from './utils/SoundManager';
 import LocalDB from './utils/LocalDB';
-import { fetchVault, parseVault } from './utils/vaultAccess';
+import { fetchVault, parsePublicKeyJwk, parseVault } from './utils/vaultAccess';
 import { 
   generateKeyPair, 
   encryptPrivateKeyVault, 
@@ -1437,7 +1437,9 @@ const App: React.FC = () => {
       console.warn('[DeviceLock] Scellement refusé :', deviceLockFailure(err), err);
       return deviceLockFailure(err);
     }
-    const saved = await E2EEKeyStorage.saveProtectedKeys(user.id, user.username, myKeysRef.current?.publicKeyJwk ?? JSON.parse(user.public_key || 'null'), blob);
+    const publicJwk = myKeysRef.current?.publicKeyJwk ?? parsePublicKeyJwk(user.public_key);
+    if (!publicJwk) return 'failed';
+    const saved = await E2EEKeyStorage.saveProtectedKeys(user.id, user.username, publicJwk, blob);
     if (!saved.success) return 'failed';
     localStorage.setItem('wlm_user', JSON.stringify(sanitizeUserForStorage({ ...user, rememberMe: true })));
     setIsDeviceRemembered(true);
@@ -1453,7 +1455,9 @@ const App: React.FC = () => {
     if (typeof privJwk === 'string') return privJwk;
     const privateCryptoKey = await importPrivateCryptoKey(privJwk, false);
     const signingKey = await importPrivateKeyForSigning(privJwk);
-    const saved = await E2EEKeyStorage.saveKeys(user.id, user.username, myKeysRef.current?.publicKeyJwk ?? JSON.parse(user.public_key || 'null'), privateCryptoKey, signingKey ?? undefined);
+    const publicJwk = myKeysRef.current?.publicKeyJwk ?? parsePublicKeyJwk(user.public_key);
+    if (!publicJwk) return 'failed';
+    const saved = await E2EEKeyStorage.saveKeys(user.id, user.username, publicJwk, privateCryptoKey, signingKey ?? undefined);
     if (!saved.success) return 'failed';
     updateAppPrefs('security', { deviceLock: false });
     setDeviceLockActive(false);
@@ -1575,8 +1579,10 @@ const App: React.FC = () => {
           encryptedPrivateKey: vault,
           authKeyHex
         });
-        // Objets (pas de chaînes JSON) : comme avant, la suite accepte les deux formes
-        Object.assign(loggedInUser, { public_key: pubJwk, encrypted_private_key: vault });
+        // Chaînes JSON, comme le serveur les renvoie (type User) : les lectures suivantes
+        // (verrouillage par l'appareil, changement de mot de passe) les décodent.
+        loggedInUser.public_key = JSON.stringify(pubJwk);
+        loggedInUser.encrypted_private_key = JSON.stringify(vault);
       }
 
       // Importation de la clé privée en CryptoKey native NON EXTRACTIBLE (protection anti-XSS)
@@ -2126,8 +2132,7 @@ const App: React.FC = () => {
       let cachedBase: Message[] = [];
       // 1. Préchargement du cache local rapide (IndexedDB) — sauf si l'option est désactivée
       if (!incremental && getAppPrefs().messages.keepLocalHistory) try {
-        // CryptoKey en pratique : LocalDB.getMessages la transmet telle quelle à decryptFromLocal (PrivateKeySource)
-        const cached = await LocalDB.getMessages<Message>(`${user.id}_${chatId}`, keys.privateKeyJwk as JsonWebKey);
+        const cached = await LocalDB.getMessages<Message>(`${user.id}_${chatId}`, keys.privateKeyJwk);
         if (cached && cached.length > 0) {
           // Le cache local contient des messages DÉJÀ authentifiés et déchiffrés (chiffrés
           // localement) : on ne les ré-ouvre pas. Seules les entrées vérifiées sont reprises ;

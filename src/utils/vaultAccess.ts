@@ -14,6 +14,19 @@ export type VaultFetchResult =
   | { vault: VaultBlob }
   | { error: 'wrongPassword' | 'limited' | 'failed' };
 
+/**
+ * Clé publique d'un profil (`public_key`) : chaîne JSON telle que renvoyée par le serveur, ou
+ * objet JWK déjà décodé. Renvoie la JWK, ou null si absente ou illisible (jamais d'exception).
+ */
+export const parsePublicKeyJwk = (source: unknown): JsonWebKey | null => {
+  try {
+    const v = typeof source === 'string' ? JSON.parse(source) : source;
+    return v && typeof v === 'object' && !Array.isArray(v) ? v as JsonWebKey : null;
+  } catch {
+    return null;
+  }
+};
+
 /** Coffre déjà connu (réponse de connexion), sous forme d'objet, sinon null. */
 export const parseVault = (source: unknown): VaultBlob | null => {
   try {

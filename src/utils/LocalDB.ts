@@ -4,7 +4,7 @@
  * Les données sont CHIFFRÉES avant d'être stockées pour une sécurité totale.
  */
 
-import { encryptForLocal, decryptFromLocal } from './Security';
+import { encryptForLocal, decryptFromLocal, type PrivateKeySource } from './Security';
 
 const DB_NAME = 'WLM_LocalHistory_v3'; // Version 3 avec déduplication stricte et setHistory
 const DB_VERSION = 1;
@@ -65,7 +65,7 @@ class LocalDB {
   /**
    * Récupère tous les messages pour une conversation (DÉCHIFFRÉS et DÉDUPLIQUÉS)
    */
-  public async getMessages<T = unknown>(chatId: string | number, privateKeyJwk: JsonWebKey): Promise<T[]> {
+  public async getMessages<T = unknown>(chatId: string | number, privateKey: PrivateKeySource): Promise<T[]> {
     if (!this.db) await this.init();
     return new Promise((resolve, reject) => {
       const transaction = this.db!.transaction([STORE_NAME], 'readonly');
@@ -79,7 +79,7 @@ class LocalDB {
         const seenKeys = new Set<string>();
         
         for (const item of results) {
-          const decrypted = await decryptFromLocal(item.encryptedData, privateKeyJwk);
+          const decrypted = await decryptFromLocal(item.encryptedData, privateKey);
           if (decrypted) {
             const d = decrypted as Record<string, unknown>;
             const dedupeKey = d.id 
